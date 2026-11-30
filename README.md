@@ -36,6 +36,8 @@ engineering-toolkit/
 │   ├── legacy/                 business rules, tests, defects, code evidence and the rule index
 │   ├── requirements/           RNF and RES entries and the guided collector
 │   ├── rebuild/                slices, strangler and data plans, test plan
+│   ├── mock/                   engkit mock: specification, router, data generator, validation and server
+│   ├── scaffold/               engkit scaffold: template manifest, files and commands
 │   └── commands/               one module per command
 ├── web/                        developer utilities in the browser (separate package, see web/README.md)
 ├── templates/                  es/en document templates; agent/guard.mjs is the Claude Code guard hook
@@ -914,6 +916,129 @@ The terminal requirement of the second questions (and of `baseline add`) keeps s
 Thinking tokens [count against `max_tokens`](https://platform.claude.com/docs/en/build-with-claude/thinking). For `claude-sonnet-5-5` and `claude-haiku-5-5` engkit turns thinking off. Other models keep their default: Opus 5.5 and Fable 5.2 always think, so the answer may be cut with the default limits; raise `maxOutputTokens` if so. A declined or cut answer is an error: no other model is tried.
 
 Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled or bad input, **130** cancelled.
+
+### `engkit mock <openapi.yaml|json>`
+
+A local mock server for an API, built from an OpenAPI 3.0 or 3.1 file or from a plain list of routes.
+
+```bash
+engkit mock openapi.yaml                       # http://127.0.0.1:4010
+engkit mock openapi.yaml --port 0 --validate reject --delay 100-500
+engkit mock routes.json --fail "GET /health=503" --cors http://localhost:5173
+```
+
+| Option | Description (default) |
+|---|---|
+| `--port <port>` | Port; `0` picks a free one (`4010`) |
+| `--host <host>` | Address to listen on (`127.0.0.1`). Any other address prints a warning: there is no authentication |
+| `--seed <number>` | Seed of the generated data, delays and random errors (`1`) |
+| `--delay <ms\|min-max>` | Simulated latency, up to 60000 ms |
+| `--fail "<METHOD> <path>=<code>"` | A route always answers that status (repeatable); the path is the one in the file |
+| `--error-rate <0-1>`, `--error-status <code>` | Random errors (`0`, `500`) |
+| `--validate warn\|reject` | Check requests: log the problems, or also answer `400` (off) |
+| `--cors <origin>` | Let browser pages of that one origin call the server (off; `*` is not accepted) |
+| `--base-path <path>` | Prefix of every route (the path of `servers[0].url`; its host is ignored) |
+
+**Responses.** The status is the lowest declared `2xx`. The body is the media type's `example`, else the first of its `examples`, else data from the schema (which uses nested `example`, `default`, `const` and `enum` when present). A request can ask for another response with `Prefer: code=404` or `Prefer: example=<name>`; a code the route does not declare gets a generic error body. `--fail` wins over `Prefer`, and `Prefer` over `--error-rate`.
+
+**Determinism.** The same seed, method, route and path values give the same data, whatever the order of the requests. Dates start from a fixed day, not from the clock. Delays and random errors follow the order of arrival.
+
+**Routes file** (`{id}` marks a variable segment; `status` defaults to 200, `delayMs` overrides `--delay`):
+
+```json
+{ "routes": [ { "method": "GET", "path": "/users/{id}", "status": 200, "headers": {}, "body": { "name": "Ana" }, "delayMs": 100 } ] }
+```
+
+**Safety**
+
+- The server never connects anywhere: only references inside the file (`#/...`) are read (a file with any other `$ref` does not start), `externalValue` is not fetched, and callbacks and webhooks are ignored.
+- The log has the method, the route template (`/users/{id}`), the status and the time. It never shows headers, bodies, query values or path values; unknown paths appear as `(no route)`.
+- On loopback, requests whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` get `403`, so a web page cannot reach the server through DNS rebinding.
+- Request bodies are limited to 1 MB.
+
+**What is not covered**
+
+- `--validate` checks path, query and header parameters (default styles) and JSON bodies. It does not check authentication, cookies, `format`, objects in parameters or non-JSON bodies. What it skips in your file is listed at start-up. Problems name the place and the rule, never the value received.
+- Generated strings ignore `pattern`, so they may not match it.
+- Swagger 2.0, `$dynamicRef` and references relative to a schema's own `$id` are not supported.
+- A schema with a very slow `pattern` can block the server while it checks a request.
+
+Validation uses [`ajv`](https://ajv.js.org/), the only new dependency: a partial validator of our own could accept invalid requests without saying so. The server, the router and the data generator are plain Node.
+
+Exit code: `0` stopped with Ctrl+C, `2` it could not start.
+
+### `engkit scaffold <template> <destination>`
+
+Creates a project from one of your own templates. `engkit` ships no project templates.
+
+```bash
+engkit scaffold --list
+engkit scaffold node-api ../invoices --dry-run          # files, commands and conflicts; creates nothing
+engkit scaffold node-api ../invoices --var name=invoices
+```
+
+| Option | Description |
+|---|---|
+| `--templates <dir>` | Templates folder. Otherwise `scaffold.templatesDir` of `.engkit.json`, otherwise `~/.engkit/templates` |
+| `--var <name=value>` | Value of a variable (repeatable). At a terminal the others are asked; without one their defaults are used |
+| `--owner <name>` | Value of `{{engkit.owner}}` (default: `git config user.name`, else `TODO`) |
+| `--dry-run` | Show what would be created and run |
+| `--no-run` | Create the files and do not run the template's commands |
+| `--list` | List the templates of the folder |
+
+```json
+{ "scaffold": { "templatesDir": "~/work/templates" } }
+```
+
+The path may be absolute, start with `~`, or be relative to the project. The command always prints which folder it uses.
+
+**Template format**
+
+```
+node-api/
+  engkit-template.yaml
+  files/                      # copied to the destination
+    package.json
+    src/{{engkit.name}}.js
+```
+
+```yaml
+description: Minimal Node API
+variables:
+  name:
+    description: Package name
+    default: "{{engkit.dest}}"        # defaults may use dest, date and owner
+    pattern: "[a-z0-9-]+"             # the whole value must match
+  license: { default: MIT }
+init:                                  # optional: run "engkit init" in the new project
+  profiles: [base, agent]              # also "agent: reviewer" and, for rebuild, "with: [data]"
+commands:                              # optional: program and arguments, no shell
+  - [npm, install]
+```
+
+Every key is optional, but `engkit-template.yaml` must exist. `{{engkit.<name>}}` is replaced in file contents and file names; any other braces (`{{ title }}`, `${{ github.ref }}`) stay as they are, and an unknown `engkit.` name is an error. `dest` (the name of the destination folder), `date` and `owner` are filled in. Binary files are copied unchanged.
+
+**What it guarantees**
+
+- **Nothing is overwritten.** If any file of the template already exists in the destination, no file is created. If writing fails halfway, what this run created is removed.
+- A template cannot write outside the destination or inside `.git`: symbolic links in the template, links to follow in the destination, and values that would add separators to a file name are refused.
+- **Commands run only after you say yes at a terminal** (default: no; no flag skips the question). Before asking, they are shown with the template files they name, the `scripts` of the template's `package.json` for package managers and its Makefiles for `make`. This cannot show everything a command does: installing packages can run their own scripts, and a command may read other files. They run one by one, without a shell, and stop at the first failure. On Windows only `npm`, `npx` and `.exe` programs can be run.
+- `init` runs inside `engkit` after the files are copied and before the commands. It needs a new or empty destination, keeps the files the template brought, and the agent profile still asks before writing `.claude/settings.json` (without a terminal it stops there, and no command runs).
+
+**Using a template from a git repository.** `engkit` does not download templates. Clone it yourself into your templates folder and **review it before using it**:
+
+```bash
+git clone <repository> ~/.engkit/templates/node-api      # without --recurse-submodules
+cd ~/.engkit/templates/node-api
+git log -1                                               # note the commit you reviewed
+cat engkit-template.yaml                                 # commands and init profiles
+find files                                               # every file, including hidden ones
+engkit scaffold node-api /tmp/try --dry-run --no-run
+```
+
+Read the commands and every file that can run code later (`--dry-run` without `--no-run` marks them): `package.json` scripts, `.claude/`, git hooks, CI workflows, editor settings, shell scripts. After a `git pull`, review the changes again.
+
+Exit code: `0` ok, `1` something exists or a command failed, `2` bad input, `130` cancelled.
 
 ### `engkit jira report <csv> [person]`
 
