@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.10.0] - 2026-11-30
+
+### Features
+
+- **ai:** add engkit ai commit and engkit ai pr, off by default (06d909b)
+
 ## [v0.9.0] - 2026-11-27
 
 ### Features
