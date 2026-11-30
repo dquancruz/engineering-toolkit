@@ -16,10 +16,16 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 7 | **Requirements and rebuild profiles**: non-functional requirements and constraints, rebuild plan with vertical slices, strangler and data plans, `engkit requirements`, `engkit testplan` | Done |
 | 8 | **Utilities web app** (`web/`): JSON formatter and type generator, format converter, regex tester, JWT decoder (static site, nothing leaves the browser) | Done |
 | 9 | **Mermaid in the web app**: live diagrams with syntax errors, SVG and PNG export, Mermaid code from tables, on its own page | Done |
-| 10 | **AI features**: `engkit ai commit`, `engkit ai pr` (needs `ANTHROPIC_API_KEY`) | Planned |
+| 10 | **AI features**: `engkit ai commit`, `engkit ai pr`, off by default (needs `ANTHROPIC_API_KEY`) | In review |
 | 11 | **The rest**: `engkit mock`, `engkit scaffold` | Planned |
 
 ## Decisions
+
+- `engkit ai` is off unless `.engkit.json` has `ai.enabled: true`. It sends the least it can: `ai pr` sends no diff without `--with-diff`; `.env*` files are never sent, lockfiles and binaries only by name; none of this is configurable.
+- The secret check of `engkit prompt` blocks the request with no override. Its only exception is a closed list of environment references; false positives are accepted over a looser rule.
+- `--dry-run` never calls the API. `--yes` skips only the question before sending: committing and creating a pull request always need a person at a terminal, so an agent cannot use these commands to get around its guards. engkit never pushes.
+- Official SDK (`@anthropic-ai/sdk`), default model `claude-sonnet-5-5` (`ai.model`). Thinking is turned off for Sonnet 5.5 and Haiku 5.5 so it does not use up the small output limit. No refusal fallback: the diff only goes to the model shown before sending. SDK logging and tracing are off.
+- No test calls the API: commands use a fake client, the SDK adapter a fake `fetch`.
 
 - `web/` is a separate package (Vite, Preact, TypeScript) with its own lockfile: no workspaces, nothing shared with the CLI, nothing in the npm tarball. Its logic is in `web/src/core` should the CLI need it later.
 - Web privacy is enforced and tested: a Content-Security-Policy with `connect-src 'none'`, a reviewed scan of the build and browser tests. Libraries with network or `eval` code are avoided (`csv-parse` instead of `papaparse`).
@@ -57,6 +63,8 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 - AI features come last and read `ANTHROPIC_API_KEY`; without it they fail with a clear message.
 
 ## Future ideas
+
+- **Fewer false positives in the secret check.** Names with `token` or `secret` assigned to a variable (`max_tokens: request.maxTokens`) block `engkit ai`; the code of phase 10 blocks itself. Any change needs tests that literals still block.
 
 - **Make the tests that assume Linux portable.** CI runs the whole suite on Ubuntu only; Windows and macOS run just `test/agent` (the guard is the part that runs on every developer machine). Several other tests assume Linux (for example `/dev/null` and path separators; `test/global-setup.ts` already starts `npm` through a shell on Windows). Make them portable and run the full suite on all three systems.
 

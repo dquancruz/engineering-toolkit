@@ -825,6 +825,64 @@ Exit code: **0** ok, **1** missing variables (`check`), **2** a file could not b
 
 With the [agent profile](#agent-profile-engkit-init---profile-agent), an agent can run `engkit env check` (it prints names only), but the guard blocks commands that name an `.env` file.
 
+### `engkit ai commit` and `engkit ai pr`
+
+Write a commit message or a pull request description with the [Anthropic API](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript). **Off by default**, and every real call costs money.
+
+> **Once you turn it on, the diff, file names and commit messages are sent to an external service. Check your organization's policy first.** What Anthropic keeps depends on your account; see [API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
+
+Turn it on per project in `.engkit.json` and export your key (`ANTHROPIC_API_KEY` is read from the environment only, never from a file, and is never printed):
+
+```json
+{ "ai": { "enabled": true } }
+```
+
+```bash
+engkit ai commit --dry-run    # checks and shows what would be sent; sends nothing
+engkit ai commit              # asks before sending, then asks before committing
+engkit ai pr                  # title and description of this branch's pull request, only printed
+engkit ai pr --with-diff      # sends the diff too
+engkit ai pr --create         # creates it with gh, after a confirmation
+```
+
+| Setting in `ai` | Default | Meaning |
+|---|---|---|
+| `enabled` | none (off) | must be `true` |
+| `model` | `claude-sonnet-5-5` | any [model ID](https://platform.claude.com/docs/en/models/overview) |
+| `language` | `auto` | `auto` follows the last 20 commit subjects (they are sent too; English without history), or `es`, `en` |
+| `maxDiffChars` | `100000` | most characters sent in one request |
+| `maxOutputTokens` | `1024` (commit), `4096` (pr) | `max_tokens`, 1 to 16000; one value replaces both defaults |
+| `baseBranch` | default branch of `origin`, else `main` or `master` | base of `ai pr` (`--base` wins) |
+
+**What is sent.** `ai commit`: the diff of `git diff --staged` and the list of files. `ai pr`: branch names, the full commit messages of `base..HEAD` (trailers included) and the list of changed files with line counts; the diff only with `--with-diff`. Never sent, with no option to change it:
+
+- `.env*` files, `.env.example` included, and renames from or to them; not even their names.
+- The content of lockfiles (npm, yarn, pnpm, bun, Deno, Cargo, Poetry, uv, Pipenv, Composer, Bundler, Go, NuGet, Gradle, Nix, Pub, CocoaPods, Mix) and of binaries; only their names.
+
+**Secrets.** Everything that would be sent (added, removed and context lines, names, messages) goes through the secret check of [`engkit prompt`](#engkit-prompt), plus your `.env` values and the API key in use. If something is found, nothing is sent; there is no `--allow-secrets` here. One exception: a "secret assignment" is ignored when the unquoted value is exactly `process.env.X`, `import.meta.env.X`, `os.environ["X"]`, `os.environ.get("X")` or `os.getenv("X")` followed by nothing but closing punctuation. A literal, a concatenation or a fallback value still blocks.
+
+The check is a heuristic with false positives: any name containing `token`, `secret`, `password` or `api_key` assigned to something of 12 characters or more blocks, such as `max_tokens: request.maxTokens`. Then write that message yourself.
+
+**Size.** Over `maxDiffChars` nothing is sent and nothing is cut: the largest files are listed. Split the commit or raise the limit.
+
+**Confirmations.** Before sending, the files, characters, approximate tokens (characters / 3, computed locally), model and destination host are shown, and the default answer is no. `--yes` skips only that question.
+
+- `ai commit` prints the message to stdout and, only if it is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), asks again: commit, edit in the git editor, or cancel (default). This needs a terminal. If the staged changes changed meanwhile, nothing is committed. Git hooks run as usual.
+- `ai pr` prints the title, a blank line and the description, with `@mentions` wrapped in backticks. `--create` needs a terminal, [`gh`](https://cli.github.com/) logged in, and the branch pushed to `origin` at your current commit; it checks this before sending anything, asks again (default no) and calls `gh pr create --head`, so nothing is ever pushed or forked. It expects `origin` to be the repository of the pull request (not a fork).
+
+**Approximate cost per call.** Calculated on 2026-11-30 from the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing); check it for current prices. "Typical" is 5,000 input and 300 output tokens; "at the limits" is a full default request (about 33,000 input tokens) using every default output token. Retries and other content can change it.
+
+| Model | Price per million tokens (input / output) | Typical call | `commit` at the limits | `pr` at the limits |
+|---|---|---|---|---|
+| `claude-haiku-5-5` (prompts up to 100K tokens) | $0.10 / $0.50 | $0.0007 | $0.004 | $0.005 |
+| `claude-sonnet-5-5` (default) | $2 / $10 | $0.013 | $0.08 | $0.11 |
+| `claude-opus-5-5` | $4 / $20 | $0.026 | $0.15 | $0.21 |
+| `claude-fable-5-2` | $8 / $40 | $0.052 | $0.31 | $0.43 |
+
+Thinking tokens [count against `max_tokens`](https://platform.claude.com/docs/en/build-with-claude/thinking). For `claude-sonnet-5-5` and `claude-haiku-5-5` engkit turns thinking off. Other models keep their default: Opus 5.5 and Fable 5.2 always think, so the answer may be cut with the default limits; raise `maxOutputTokens` if so. A declined or cut answer is an error: no other model is tried.
+
+Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled or bad input, **130** cancelled.
+
 ### `engkit jira report <csv> [person]`
 
 Turns a Jira CSV export (English or Spanish headers) into a JSON report and a summary of defects. Only Bug/Defect/Error rows are kept when the type column exists. `person` filters by assignee **or** reporter.
