@@ -18,6 +18,7 @@ import { runEnvCheck, runEnvExample } from "./commands/env.js";
 import type { AgentChoice } from "./agent/install.js";
 import { runJiraOncall } from "./commands/jira-oncall.js";
 import { runJiraReport } from "./commands/jira-report.js";
+import { MOCK_DEFAULTS, runMock, type MockOptions } from "./commands/mock.js";
 import { runPrompt } from "./commands/prompt.js";
 import { runDataHash, runNewSlice, runTestPlan, type NewSliceOptions, type TestPlanOptions } from "./commands/rebuild.js";
 import { runRequirements, type RequirementsOptions } from "./commands/requirements.js";
@@ -643,6 +644,44 @@ Example:
     )
     .action(async (opts: BaselineOptions) => {
       process.exitCode = await runAiBaselineAdd(ctx.lang, opts);
+    });
+
+  program
+    .command("mock")
+    .description("Serve a local mock of an API from an OpenAPI 3.0/3.1 file or a list of routes")
+    .argument("<file>", "OpenAPI or routes file (.yaml or .json)")
+    .option("--port <port>", "port to listen on; 0 picks a free one", MOCK_DEFAULTS.port)
+    .option("--host <host>", "address to listen on", MOCK_DEFAULTS.host)
+    .option("--seed <number>", "seed of the generated data, delays and random errors", MOCK_DEFAULTS.seed)
+    .option("--delay <ms>", "wait before answering: <ms> or <min>-<max>")
+    .option("--fail <rule>", 'always answer a route with a status, e.g. "GET /users/{id}=503" (repeatable)', collect, [])
+    .option("--error-rate <0-1>", "share of requests answered with --error-status", MOCK_DEFAULTS.errorRate)
+    .option("--error-status <code>", "status of the random errors", MOCK_DEFAULTS.errorStatus)
+    .addOption(new Option("--validate <mode>", "check requests against the specification: log them, or answer 400").choices(["warn", "reject"]))
+    .option("--cors <origin>", "let pages of this origin call the server")
+    .option("--base-path <path>", "prefix of every route (default: the path of servers[0].url)")
+    .addHelpText(
+      "after",
+      `
+Answers with the examples of the file; without them, with data generated from the schemas. The same seed,
+method and path always give the same data. A request can ask for a response with "Prefer: code=404" or
+"Prefer: example=<name>".
+
+The log shows the method, the route template, the status and the time: never headers, bodies or values of the
+path or the query. Only references inside the file are followed, and the server never connects anywhere.
+
+Routes file: { "routes": [ { "method": "GET", "path": "/users/{id}", "status": 200,
+                             "headers": {}, "body": {}, "delayMs": 100 } ] }
+
+Exit code: 0 stopped with Ctrl+C, 2 it could not start.
+
+Examples:
+  engkit mock openapi.yaml
+  engkit mock openapi.yaml --port 0 --validate reject --delay 100-500
+  engkit mock routes.json --fail "GET /health=503" --cors http://localhost:5173`
+    )
+    .action(async (file: string, opts: MockOptions) => {
+      process.exitCode = await runMock(file, opts);
     });
 
   const jira = program.command("jira").description("Jira defect tools");
