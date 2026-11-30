@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.11.0] - 2026-11-30
+
+### Features
+
+- **mock:** add engkit mock, a local mock server from an OpenAPI or routes file (6f6e758)
+- **scaffold:** add engkit scaffold, new projects from your own templates (670cf7a)
+
+### Security
+
+- **mock:** listens on 127.0.0.1 by default, refuses other `Host` names there, sends no CORS headers unless asked, never connects anywhere, and logs route templates instead of headers, bodies or values
+- **scaffold:** nothing is overwritten, a template cannot write outside the destination, and its commands are shown and run only after a confirmation at a terminal
+
 ## [v0.10.0] - 2026-11-30
 
 ### Features
