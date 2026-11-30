@@ -20,6 +20,7 @@ import { runJiraOncall } from "./commands/jira-oncall.js";
 import { runJiraReport } from "./commands/jira-report.js";
 import { MOCK_DEFAULTS, runMock, type MockOptions } from "./commands/mock.js";
 import { runPrompt } from "./commands/prompt.js";
+import { runScaffold, type ScaffoldOptions } from "./commands/scaffold.js";
 import { runDataHash, runNewSlice, runTestPlan, type NewSliceOptions, type TestPlanOptions } from "./commands/rebuild.js";
 import { runRequirements, type RequirementsOptions } from "./commands/requirements.js";
 import { PRESET_IDS } from "./prompt/model.js";
@@ -682,6 +683,45 @@ Examples:
     )
     .action(async (file: string, opts: MockOptions) => {
       process.exitCode = await runMock(file, opts);
+    });
+
+  program
+    .command("scaffold")
+    .description("Create a project from one of your templates")
+    .argument("[template]", "name of a folder inside the templates folder")
+    .argument("[destination]", "folder to create the project in")
+    .option("--templates <dir>", "templates folder (default: scaffold.templatesDir of .engkit.json, else ~/.engkit/templates)")
+    .option("--var <name=value>", "value of a template variable (repeatable)", collect, [])
+    .option("--owner <name>", "value of {{engkit.owner}} (default: git config user.name, else TODO)")
+    .option("--dry-run", "show the files and commands and create nothing")
+    .option("--no-run", "do not run the commands of the template")
+    .option("--list", "list the templates")
+    .addHelpText(
+      "after",
+      `
+A template is a folder with engkit-template.yaml and the files to copy in "files/", where {{engkit.name}} is
+replaced in contents and file names ("dest", "date" and "owner" are filled in by engkit):
+
+  description: Minimal Node API
+  variables:
+    name: { default: "{{engkit.dest}}", pattern: "[a-z0-9-]+" }
+  init: { profiles: [base] }       # runs "engkit init" afterwards; needs a new or empty destination
+  commands:
+    - [npm, install]               # no shell, no variables
+
+If any file already exists, nothing is created. Commands are shown, with the files they name, and run only
+after you confirm at a terminal; no flag skips that question. Review a template before using it: its files can
+run code later.
+
+Exit code: 0 ok, 1 something exists or a command failed, 2 bad input, 130 cancelled.
+
+Examples:
+  engkit scaffold --list
+  engkit scaffold node-api ../invoices --dry-run
+  engkit scaffold node-api ../invoices --var name=invoices`
+    )
+    .action(async (template: string | undefined, destination: string | undefined, opts: ScaffoldOptions) => {
+      process.exitCode = await runScaffold(ctx.lang, template, destination, opts);
     });
 
   const jira = program.command("jira").description("Jira defect tools");
