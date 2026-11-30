@@ -28,7 +28,29 @@ export interface EngkitConfig {
   requirements?: { doc: string };
   /** The rebuild profile; it needs "requirements" and "legacy". */
   rebuild?: RebuildPaths;
+  /** `engkit ai`: off unless `enabled` is true. */
+  ai?: AiConfig;
 }
+
+export const AI_LANGUAGES = ["auto", "es", "en"] as const;
+export type AiLanguage = (typeof AI_LANGUAGES)[number];
+
+export interface AiConfig {
+  enabled: boolean;
+  model?: string;
+  /** Language of the generated text; "auto" follows the repository's commits. */
+  language?: AiLanguage;
+  /** Most characters that may be sent in one request. */
+  maxDiffChars?: number;
+  /** `max_tokens` of the request, for every `engkit ai` command. */
+  maxOutputTokens?: number;
+  /** Base branch of `engkit ai pr`. */
+  baseBranch?: string;
+}
+
+/** Above this the SDK refuses a non-streaming request. */
+export const MAX_OUTPUT_TOKENS_LIMIT = 16_000;
+const AI_KEYS = ["enabled", "model", "language", "maxDiffChars", "maxOutputTokens", "baseBranch"];
 
 export interface RebuildPaths {
   plan: string;
@@ -174,6 +196,45 @@ function validateRebuild(value: unknown): RebuildPaths {
   };
 }
 
+function validateAi(value: unknown): AiConfig {
+  const fail = (message: string): never => {
+    throw new Error(`Invalid ${CONFIG_FILE}: ${message}`);
+  };
+  if (!isObject(value)) fail('"ai" must be an object');
+  const raw = value as Record<string, unknown>;
+  const unknown = Object.keys(raw).filter((k) => !AI_KEYS.includes(k));
+  if (unknown.length > 0) fail(`unknown key(s) in "ai": ${unknown.join(", ")}. Valid keys: ${AI_KEYS.join(", ")}`);
+
+  const { enabled, model, language, maxDiffChars, maxOutputTokens, baseBranch } = raw;
+  if (typeof enabled !== "boolean") fail('"ai.enabled" must be true or false');
+  const out: AiConfig = { enabled: enabled as boolean };
+  if (model !== undefined) {
+    if (typeof model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*$/.test(model)) fail('"ai.model" must be a model ID');
+    out.model = model as string;
+  }
+  if (language !== undefined) {
+    if (!(AI_LANGUAGES as readonly unknown[]).includes(language)) fail(`"ai.language" must be one of: ${AI_LANGUAGES.join(", ")}`);
+    out.language = language as AiLanguage;
+  }
+  if (maxDiffChars !== undefined) {
+    if (!Number.isInteger(maxDiffChars) || (maxDiffChars as number) < 1) fail('"ai.maxDiffChars" must be a positive whole number');
+    out.maxDiffChars = maxDiffChars as number;
+  }
+  if (maxOutputTokens !== undefined) {
+    if (!Number.isInteger(maxOutputTokens) || (maxOutputTokens as number) < 1 || (maxOutputTokens as number) > MAX_OUTPUT_TOKENS_LIMIT) {
+      fail(`"ai.maxOutputTokens" must be a whole number from 1 to ${MAX_OUTPUT_TOKENS_LIMIT}`);
+    }
+    out.maxOutputTokens = maxOutputTokens as number;
+  }
+  if (baseBranch !== undefined) {
+    if (typeof baseBranch !== "string" || baseBranch === "" || baseBranch.startsWith("-") || /\s/.test(baseBranch)) {
+      fail('"ai.baseBranch" must be a branch name');
+    }
+    out.baseBranch = baseBranch as string;
+  }
+  return out;
+}
+
 /** The path of the sources register from `sources.doc` (shared) or `legacy.sources` (0.6.0). */
 function readSources(data: Record<string, unknown>): string | null {
   const shared = data["sources"];
@@ -280,6 +341,7 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
   }
 
   if (data["branch"] !== undefined) config.branch = validateBranch(data["branch"]);
+  if (data["ai"] !== undefined) config.ai = validateAi(data["ai"]);
   if (data["legacy"] !== undefined) config.legacy = validateLegacy(data["legacy"]);
   const sources = readSources(data);
   if (sources !== null) config.sources = { doc: sources };

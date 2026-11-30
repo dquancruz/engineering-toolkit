@@ -7,8 +7,8 @@ export interface GitRun {
 }
 
 /** Runs `git` in `cwd` without a shell. */
-export function runGit(cwd: string, args: string[]): GitRun {
-  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 });
+export function runGit(cwd: string, args: string[], options: { env?: NodeJS.ProcessEnv; timeout?: number } = {}): GitRun {
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf-8", maxBuffer: 256 * 1024 * 1024, ...options });
   return {
     ok: r.error === undefined && r.status === 0,
     stdout: r.stdout ?? "",

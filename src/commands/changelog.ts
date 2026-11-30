@@ -24,7 +24,7 @@ export interface ChangelogOptions {
 }
 
 /** Non-merge commits of `range`, oldest first. */
-function readCommits(cwd: string, range: string): Commit[] | null {
+export function readCommits(cwd: string, range: string): Commit[] | null {
   const r = runGit(cwd, ["log", "--no-merges", "--reverse", "-z", "--format=%H%n%B", "--end-of-options", range, "--"]);
   if (!r.ok) return null;
   return r.stdout

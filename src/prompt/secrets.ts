@@ -72,30 +72,72 @@ export function loadEnvSecrets(cwd: string): EnvValue[] {
   return out;
 }
 
-/** Looks for secrets in every element. `env` are the values returned by `loadEnvSecrets`. */
-export function scanForSecrets(answers: PromptAnswers, env: EnvValue[] = []): SecretFinding[] {
-  const findings: SecretFinding[] = [];
-  for (const id of ELEMENT_IDS) {
-    elementLines(answers, id).forEach((text, i) => {
-      const line = i + 1;
-      for (const { kind, re } of PATTERNS) {
-        for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
-          findings.push({ element: id, line, kind, excerpt: kind === "secret assignment" ? maskAssignment(m[0]) : mask(m[0]) });
-        }
+/** The only forms accepted as "a reference to the environment, not a secret". Closed list: add nothing loosely. */
+const ENV_REFERENCES = [
+  /process\.env\.[A-Za-z_]\w*/y,
+  /import\.meta\.env\.[A-Za-z_]\w*/y,
+  /os\.environ\[\s*(["'])[A-Za-z_]\w*\1\s*\]/y,
+  /os\.environ\.get\(\s*(["'])[A-Za-z_]\w*\1\s*\)/y,
+  /os\.getenv\(\s*(["'])[A-Za-z_]\w*\1\s*\)/y,
+];
+
+/**
+ * True when the value assigned at `match` is exactly one reference of the list, unquoted, with nothing after it
+ * but closing punctuation. A literal, a concatenation or a fallback (`?? "..."`) is not.
+ */
+function assignsEnvReference(text: string, index: number, match: string): boolean {
+  const head = /^[^:=]*[:=]\s*/.exec(match);
+  if (!head) return false;
+  const start = index + head[0].length;
+  return ENV_REFERENCES.some((re) => {
+    re.lastIndex = start;
+    return re.exec(text) !== null && /^\s*[;,)\]}]*\s*$/.test(text.slice(re.lastIndex));
+  });
+}
+
+export interface TextFinding {
+  /** 1-based line. */
+  line: number;
+  kind: string;
+  /** Masked excerpt. A secret is never shown in full. */
+  excerpt: string;
+}
+
+export interface ScanOptions {
+  /**
+   * Do not report a "secret assignment" whose value is only a reference to an environment variable
+   * (see `ENV_REFERENCES`). Every other pattern and the `.env` values are still reported.
+   */
+  allowEnvReferences?: boolean;
+}
+
+/** Looks for secrets in `lines`. `env` are the values returned by `loadEnvSecrets`. */
+export function scanLines(lines: string[], env: EnvValue[] = [], options: ScanOptions = {}): TextFinding[] {
+  const findings: TextFinding[] = [];
+  lines.forEach((text, i) => {
+    const line = i + 1;
+    for (const { kind, re } of PATTERNS) {
+      for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
+        const assignment = kind === "secret assignment";
+        if (assignment && options.allowEnvReferences && assignsEnvReference(text, m.index, m[0])) continue;
+        findings.push({ line, kind, excerpt: assignment ? maskAssignment(m[0]) : mask(m[0]) });
       }
-      for (const e of env) {
-        if (text.includes(e.value)) {
-          findings.push({ element: id, line, kind: "value from an .env file", excerpt: `${e.file}:${e.name}` });
-        }
-      }
-    });
-  }
+    }
+    for (const e of env) {
+      if (text.includes(e.value)) findings.push({ line, kind: "value from an .env file", excerpt: `${e.file}:${e.name}` });
+    }
+  });
   // The same text can match two patterns (for example "sk-" key assigned to API_KEY): keep one finding per line and excerpt.
   const seen = new Set<string>();
   return findings.filter((f) => {
-    const key = `${f.element}:${f.line}:${f.excerpt}`;
+    const key = `${f.line}:${f.excerpt}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+/** Looks for secrets in every element of a prompt. */
+export function scanForSecrets(answers: PromptAnswers, env: EnvValue[] = []): SecretFinding[] {
+  return ELEMENT_IDS.flatMap((element) => scanLines(elementLines(answers, element), env).map((f) => ({ element, ...f })));
 }

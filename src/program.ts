@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { loadConfig, resolveLang } from "./config.js";
 import { LANGS, type Lang } from "./i18n/index.js";
 import { runAdrAccept } from "./commands/adr.js";
+import { runAiCommit } from "./commands/ai-commit.js";
+import { runAiPr, type AiPrOptions } from "./commands/ai-pr.js";
+import type { AiOptions } from "./ai/session.js";
 import { CheckSetupError, formatReport, runCheck } from "./commands/check.js";
 import { runIndex } from "./commands/index-cmd.js";
 import { runEvidenceAdd, runEvidenceUpdate, runNewItem, runRulesIndex, type NewItemOptions } from "./commands/legacy.js";
@@ -552,6 +555,70 @@ Examples:
     )
     .action((files: string[], opts: { json?: boolean }) => {
       process.exitCode = runEnvCheck(files, opts);
+    });
+
+  const ai = program
+    .command("ai")
+    .description("Write commit messages and pull request descriptions with the Anthropic API (off by default)")
+    .addHelpText(
+      "after",
+      `
+Off unless .engkit.json has { "ai": { "enabled": true } }. Once on, the diff, file names and commit messages
+are sent to an external service: check your organization's policy first. Calls have a cost.
+
+Settings in "ai" (all optional but "enabled"):
+  model            default: claude-sonnet-5-5
+  language         auto (follow the repository's commits; default), es or en
+  maxDiffChars     most characters sent in one request (default: 100000)
+  maxOutputTokens  max_tokens of a request (default: 1024 for commit, 4096 for pr)
+  baseBranch       base of "ai pr" (default: the default branch of origin, else main or master)
+
+ANTHROPIC_API_KEY is read from the environment only. .env* files are never sent, lockfiles and binaries only
+by name. If what would be sent looks like it contains a secret, nothing is sent; there is no override.
+
+Exit code: 0 ok, 1 blocked or failed, 2 not enabled or bad input, 130 cancelled.`
+    );
+
+  ai.command("commit")
+    .description("Write a Conventional Commits message for the staged changes, and commit only if you confirm")
+    .option("--dry-run", "check and show what would be sent; send nothing and do not commit")
+    .option("--yes", "send without asking (the commit is still confirmed)")
+    .addHelpText(
+      "after",
+      `
+The message is printed to stdout. Committing is a second question that needs a terminal; --yes does not skip it.
+
+Examples:
+  engkit ai commit --dry-run
+  engkit ai commit`
+    )
+    .action(async (opts: AiOptions) => {
+      process.exitCode = await runAiCommit(ctx.lang, opts);
+    });
+
+  ai.command("pr")
+    .description("Write the title and description of a pull request from the commits of this branch")
+    .option("--base <ref>", "base branch or commit")
+    .option("--with-diff", "send the diff too (same exclusions and limit)")
+    .option("--create", "create the pull request with gh, after a confirmation")
+    .option("--dry-run", "check and show what would be sent; send nothing and create nothing")
+    .option("--yes", "send without asking (--create is still confirmed)")
+    .addHelpText(
+      "after",
+      `
+By default only commit messages and the list of changed files are sent, and the result is only printed
+(title, blank line, description). @mentions in it are wrapped in backticks.
+
+--create needs a terminal, gh logged in and the branch already pushed to origin at your current commit.
+engkit never pushes.
+
+Examples:
+  engkit ai pr --dry-run
+  engkit ai pr --base develop --with-diff > pr.md
+  engkit ai pr --create`
+    )
+    .action(async (opts: AiPrOptions) => {
+      process.exitCode = await runAiPr(ctx.lang, opts);
     });
 
   const jira = program.command("jira").description("Jira defect tools");
