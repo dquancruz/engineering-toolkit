@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { git, newRepo } from "../git-helpers.js";
 import { FakeAsker } from "../prompt/helpers.js";
 import { FakeClient, KEY, aiRepo, commitAll, fakeGh, prRun, write } from "./helpers.js";
 
 const ANSWER = "Add a greeting\n\n## What\n\nAdds `hello`. Thanks @octocat and @org/team.";
+
+// every test builds git repositories, which is slow on Windows
+vi.setConfig({ testTimeout: 30_000 });
 
 /** A feature branch with two commits on top of main. */
 function branchRepo(ai?: Record<string, unknown>): string {
@@ -181,9 +184,15 @@ describe("engkit ai pr --create", () => {
     await refused(dir, "not at your current commit");
   });
 
-  it("fails without a remote, with a pull request open, or on the base branch", async () => {
+  it("fails without a remote", async () => {
     await refused(branchRepo(), 'a remote called "origin"');
+  });
+
+  it("fails with a pull request already open", async () => {
     await refused(withRemote().dir, "already an open pull request", { list: '[{"url":"u"}]' });
+  });
+
+  it("fails on the base branch", async () => {
     const { dir } = withRemote();
     git(dir, ["switch", "-q", "main"]);
     commitAll(dir, "chore: on main");
