@@ -26,7 +26,19 @@ const LOCKFILES = new Set(
   ].map((n) => n.toLowerCase())
 );
 
-/** `.env*` in any segment of the path, `.env.example` included. */
-export const isEnvPath = (file: string): boolean => file.split("/").some((s) => s.toLowerCase().startsWith(".env"));
+/** Files that hold secrets, matched without case against every segment of a path. */
+const SENSITIVE = [
+  /^\.env/, // .env, .env.local, .env.example, .envrc
+  /\.env$/,
+  /\.env\./,
+  /\.(pem|key|p12|pfx)$/,
+  /^id_(rsa|ed25519)/,
+  /^\.(npmrc|pypirc)$/,
+  /^credentials.*\.json$/,
+];
+
+/** Neither the content nor the name of these files is sent. */
+export const isSensitivePath = (file: string): boolean =>
+  file.split("/").some((segment) => SENSITIVE.some((re) => re.test(segment.toLowerCase())));
 
 export const isLockfile = (file: string): boolean => LOCKFILES.has(file.slice(file.lastIndexOf("/") + 1).toLowerCase());

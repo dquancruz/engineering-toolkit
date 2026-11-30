@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { loadConfig, resolveLang } from "./config.js";
 import { LANGS, type Lang } from "./i18n/index.js";
 import { runAdrAccept } from "./commands/adr.js";
+import { runAiBaselineAdd, type BaselineOptions } from "./commands/ai-baseline.js";
 import { runAiCommit } from "./commands/ai-commit.js";
 import { runAiPr, type AiPrOptions } from "./commands/ai-pr.js";
 import type { AiOptions } from "./ai/session.js";
@@ -573,8 +574,9 @@ Settings in "ai" (all optional but "enabled"):
   maxOutputTokens  max_tokens of a request (default: 1024 for commit, 4096 for pr)
   baseBranch       base of "ai pr" (default: the default branch of origin, else main or master)
 
-ANTHROPIC_API_KEY is read from the environment only. .env* files are never sent, lockfiles and binaries only
-by name. If what would be sent looks like it contains a secret, nothing is sent; there is no override.
+ANTHROPIC_API_KEY is read from the environment only. .env, key and credential files are never sent, lockfiles
+and binaries only by name. If what would be sent looks like it contains a secret, nothing is sent; there is no
+option to override it, only reviewed exceptions ("ai baseline add").
 
 Exit code: 0 ok, 1 blocked or failed, 2 not enabled or bad input, 130 cancelled.`
     );
@@ -619,6 +621,28 @@ Examples:
     )
     .action(async (opts: AiPrOptions) => {
       process.exitCode = await runAiPr(ctx.lang, opts);
+    });
+
+  const baseline = ai.command("baseline").description("Reviewed exceptions of the secret check");
+
+  baseline
+    .command("add")
+    .description("Accept the findings of the staged changes in .engkit-secrets-baseline.json, after a confirmation")
+    .requiredOption("--reason <text>", "why these findings are not secrets (written to the file)")
+    .addHelpText(
+      "after",
+      `
+Shows each finding masked, asks (default: no; needs a terminal, and no flag skips it) and writes one entry per
+finding: a SHA-256 of file, rule and value, with the file, the rule and your reason. The value is never stored.
+Your .env values and your API key cannot be accepted. Nothing is sent.
+
+Commit the file and review its changes in every pull request: an entry lets that value be sent from then on.
+
+Example:
+  engkit ai baseline add --reason "fake tokens used by the tests"`
+    )
+    .action(async (opts: BaselineOptions) => {
+      process.exitCode = await runAiBaselineAdd(ctx.lang, opts);
     });
 
   const jira = program.command("jira").description("Jira defect tools");

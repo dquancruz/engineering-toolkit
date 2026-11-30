@@ -48,8 +48,8 @@ export async function runAiCommit(lang: Lang, options: AiOptions, deps: AiDeps =
     if (changes.files.length + changes.omitted.length === 0) {
       throw new Stop(
         EXIT_USAGE,
-        changes.envFiles.length > 0
-          ? "error: only .env files are staged, and they are never sent. Write the message yourself."
+        changes.sensitive.length > 0
+          ? "error: only sensitive files (.env, keys, credentials) are staged, and they are never sent. Write the message yourself."
           : 'error: nothing is staged. Stage your changes with "git add" first.'
       );
     }

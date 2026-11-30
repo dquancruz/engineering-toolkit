@@ -142,11 +142,24 @@ describe("engkit ai commit: sending", () => {
     expect(user).toContain("yarn.lock (lockfile)");
   });
 
+  it("never sends keys or credential files, not even their names", async () => {
+    const dir = staged();
+    const files = ["prod.env", "server.pem", "tls.key", "id_rsa", ".npmrc", ".pypirc", "credentials-ci.json", "store.p12", "store.pfx"];
+    stage(dir, Object.fromEntries(files.map((f) => [f, `content of ${f}\n`])));
+    const client = new FakeClient();
+    const r = await commitRun(dir, client, { yes: true });
+    expect(r.code).toBe(0);
+    for (const f of files) {
+      expect(r.err).toContain(`left out ${f}  (sensitive file`);
+      expect(client.requests[0]!.user).not.toContain(f);
+    }
+  });
+
   it("refuses when nothing, or only .env files, are staged", async () => {
     const dir = aiRepo();
     expect(await commitRun(dir, new FakeClient())).toMatchObject({ code: 2, err: expect.stringContaining("nothing is staged") });
     stage(dir, { ".env": "A=1\n" });
-    expect((await commitRun(dir, new FakeClient())).err).toContain("only .env files");
+    expect((await commitRun(dir, new FakeClient())).err).toContain("only sensitive files");
   });
 
   it("blocks over the size limit without cutting anything", async () => {

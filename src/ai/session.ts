@@ -4,6 +4,7 @@ import type { Lang } from "../i18n/index.js";
 import { PromptCancelled, clackAsker, type Asker } from "../prompt/asker.js";
 import type { EnvValue } from "../prompt/secrets.js";
 import { createAnthropicClient } from "./anthropic.js";
+import { BASELINE_FILE, BaselineError, applyBaseline, notAcceptable, readBaseline } from "./baseline.js";
 import { AiError, DEFAULT_BASE_URL, DEFAULT_MODEL, type ClientFactory } from "./client.js";
 import { CollectError, type Changes } from "./diff.js";
 import { cleanAnswer } from "./output.js";
@@ -126,7 +127,7 @@ export async function withSession(lang: Lang, deps: AiDeps, run: (session: Sessi
       err(`error: ${e.message}\n`);
       return EXIT_BLOCKED;
     }
-    if (e instanceof CollectError) {
+    if (e instanceof CollectError || e instanceof BaselineError) {
       err(`error: ${e.message}\n`);
       return EXIT_USAGE;
     }
@@ -179,13 +180,20 @@ export async function send(session: Session, request: Request): Promise<string |
   const { err, config } = session;
   const { sections, changes, options } = request;
 
-  const findings = scanPayload(sections, request.envValues, session.apiKey);
+  const { rest: findings, accepted } = applyBaseline(
+    scanPayload(sections, request.envValues, session.apiKey),
+    readBaseline(session.root)
+  );
   if (findings.length > 0) {
     for (const f of findings) err(`secret   [${f.label}, line ${f.line}] ${f.kind}: ${f.excerpt}\n`);
+    const reviewable = findings.some((f) => notAcceptable(f) === null);
     throw new Stop(
       EXIT_BLOCKED,
       "Blocked: what would be sent looks like it contains a secret, so nothing was sent.\n" +
-        "Remove it from the change (and replace it if it was ever committed), or write this text yourself. There is no option to send it anyway."
+        "Remove it from the change (and replace it if it was ever committed), or write this text yourself. There is no option to send it anyway." +
+        (reviewable
+          ? `\nIf you reviewed a finding in a file and it is not a secret, accept it with: engkit ai baseline add --reason "..." (staged changes; written to ${BASELINE_FILE}).`
+          : "")
     );
   }
 
@@ -200,7 +208,8 @@ export async function send(session: Session, request: Request): Promise<string |
 
   for (const f of changes.files) err(`${f.patch === "" ? "listed  " : "include "} ${printable(f.path)}\n`);
   for (const f of changes.omitted) err(`left out ${printable(f.path)}  (${f.reason}: only the name is sent)\n`);
-  for (const f of changes.envFiles) err(`left out ${printable(f)}  (.env file: nothing is sent)\n`);
+  for (const f of changes.sensitive) err(`left out ${printable(f)}  (sensitive file: nothing is sent)\n`);
+  if (accepted > 0) err(`accepted ${accepted} finding(s) listed in ${BASELINE_FILE}\n`);
   err(
     `to send  ${count(chars)} characters, about ${count(Math.ceil(chars / 3))} tokens (local estimate)\n` +
       `model    ${model} (up to ${count(maxTokens)} output tokens)\n` +

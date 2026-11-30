@@ -1,56 +1,97 @@
 import { describe, expect, it } from "vitest";
-import { isEnvPath, isLockfile } from "../../src/ai/exclude.js";
+import { isLockfile, isSensitivePath } from "../../src/ai/exclude.js";
 import { collectChanges } from "../../src/ai/diff.js";
-import { scanLines, scanForSecrets } from "../../src/prompt/secrets.js";
+import { scanPayload, type Section } from "../../src/ai/payload.js";
+import { scanForSecrets, type EnvValue } from "../../src/prompt/secrets.js";
 import { git } from "../git-helpers.js";
 import { aiRepo, commitAll, stage, write } from "./helpers.js";
 
 const LITERAL = "abcd1234efgh5678ijkl";
-const allowed = (line: string) => scanLines([line], [], { allowEnvReferences: true });
+const patch = (file: string, line: string, oldFile?: string): Section => ({
+  title: "Diff",
+  label: `diff of ${file}`,
+  text: `+${line}`,
+  file,
+  ...(oldFile ? { oldFile } : {}),
+});
+const scan = (file: string, line: string, env: EnvValue[] = []) => scanPayload([patch(file, line)], env);
 
-describe("environment references are not secrets (closed list)", () => {
+describe("in code files an unquoted reference is not a secret assignment", () => {
   it.each([
-    "const apiKey = process.env.ANTHROPIC_API_KEY;",
-    "  apiKey: process.env.API_KEY,",
-    "+const secretToken = import.meta.env.VITE_SECRET_TOKEN",
-    'secret_key = os.environ["SECRET_KEY"]',
-    "secret_key = os.environ.get('SECRET_KEY')",
-    'client_secret=os.environ.get("CLIENT_SECRET"))',
-    'password = os.getenv("DB_PASSWORD")',
-    "const options = { token: process.env.GITHUB_TOKEN };",
-  ])("allows %s", (line) => {
-    expect(allowed(line)).toEqual([]);
+    ["a.ts", "const apiKey = process.env.ANTHROPIC_API_KEY;"],
+    ["a.ts", "  max_tokens: request.maxTokens,"],
+    ["a.ts", "const maxTokens = config.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS[request.command];"],
+    ["a.tsx", "<Field apiKey={settings.apiKey} />; const token = options?.accessToken!;"],
+    ["a.js", "  apiKey: settings.apiKey,"],
+    ["a.mjs", "const token = await getAccessTokenFromVault();"],
+    ["a.cjs", "const secret = loadSecretFromStore(name, 'utf-8')"],
+    ["a.ts", "const secretToken = import.meta.env.VITE_SECRET_TOKEN"],
+    ["a.ts", 'const apiKey = process.env["ANTHROPIC_API_KEY"] || undefined;'],
+    ["a.py", 'secret_key = os.environ["SECRET_KEY"]'],
+    ["a.py", 'password = os.getenv("DATABASE_PASSWORD")'],
+    ["a.py", "api_key=settings.api_key,  # from the settings"],
+    ["a.go", "password := readPasswordFromFile(path)"],
+    ["a.go", "if token == expectedTokenValue {"],
+    ["A.java", "this.password = passwordEncoder.encode(rawPassword);"],
+    ["A.cs", "var token = tokenProvider.GetToken(userId);"],
+    ["a.rb", "secret_key = Rails.application.credentials.secret_key_base"],
+    ["a.php", "$config = ['x' => 1]; token = build_token_for_user($user);"],
+  ])("%s: %s", (file, line) => {
+    expect(scan(file, line)).toEqual([]);
   });
 
   it.each([
     ["a literal", `const apiKey = "${LITERAL}";`],
-    ["an unquoted literal", `API_KEY=${LITERAL}`],
-    ["a quoted reference, which is a literal", 'const apiKey = "process.env.API_KEY";'],
+    ["a single-quoted literal", `const apiKey = '${LITERAL}';`],
+    ["a template literal", `const apiKey = \`${LITERAL}\`;`],
+    ["an unquoted number", "const password = 123456789012345;"],
+    ["a value that is not an identifier", "const password = abcd-efgh-ijkl-mnop"],
     ["a literal concatenated to a reference", `const apiKey = process.env.PREFIX + "${LITERAL}";`],
-    ["a concatenation without spaces", `const apiKey = process.env.PREFIX+"x"`],
     ["a literal fallback", `const apiKey = process.env.API_KEY ?? "${LITERAL}";`],
     ["an or fallback", `const apiKey = process.env.API_KEY || "${LITERAL}"`],
-    ["a default argument", `api_key = os.environ.get("API_KEY", "${LITERAL}")`],
-    ["a getenv default", `password_value = os.environ.get("X", "${LITERAL}")`],
-    ["another object", "apiKey: options.apiKey,"],
-    ["a longer member chain", "const apiKey = process.env.nested.value1234;"],
-    ["something that only starts alike", "const apiKey = process.environment_value;"],
-    ["a literal that starts alike", `const apiKey = process_env_${LITERAL}`],
-    ["a second literal on the line", `const token = process.env.A; const secret = "${LITERAL}";`],
+    ["a literal argument", `const token = signToken("${LITERAL}");`],
+    ["a default argument", `const apiKey = lookup(name, "${LITERAL}")`],
+    ["a literal in a ternary", `const token = isTest ? "${LITERAL}" : other;`],
+    ["a second literal on the line", `const token = a.b; const secret = "${LITERAL}";`],
+    ["an assignment inside a string", `const url = "https://x.test/?token=${LITERAL}";`],
+    ["an assignment inside a comment", `// API_KEY=${LITERAL}`],
+    ["an assignment after code in a comment", `run(); /* token: ${LITERAL} */`],
+    ["a line of a block comment", ` * password = ${LITERAL}`],
+    ["a chained assignment", `const apiKey = holder.password=${LITERAL}`],
   ])("still blocks %s", (_name, line) => {
-    expect(allowed(line)).not.toEqual([]);
+    expect(scan("a.ts", line)).not.toEqual([]);
   });
 
-  it("still blocks a token pattern next to a reference", () => {
+  it.each([
+    ["a.py", `api_key = os.environ.get("API_KEY", "${LITERAL}")`],
+    ["a.py", `# password=${LITERAL}`],
+    ["a.py", `connect("db password=${LITERAL}")`],
+    ["a.rb", `token = ENV.fetch("TOKEN", "${LITERAL}")`],
+    ["a.php", `# secret: ${LITERAL}`],
+  ])("still blocks in %s: %s", (file, line) => {
+    expect(scan(file, line)).not.toEqual([]);
+  });
+
+  it.each([".env.sample.txt", "a.yaml", "a.yml", "a.ini", "a.properties", "a.toml", "a.conf", "a.json", "a.sh", "a.md", "Dockerfile", "a.ts.bak"])(
+    "keeps the rule as it is in %s",
+    (file) => {
+      expect(scan(file, "max_tokens: request.maxTokens")).toHaveLength(1);
+      expect(scan(file, `api_key=${LITERAL}`)).toHaveLength(1);
+    }
+  );
+
+  it("keeps it strict for a rename from configuration, and outside a diff", () => {
+    const line = "token: request.accessToken";
+    expect(scanPayload([patch("a.ts", line, "a.yaml")], [])).toHaveLength(1);
+    expect(scanPayload([patch("b.ts", line, "a.js")], [])).toEqual([]);
+    expect(scanPayload([{ title: "Commits", label: "message of commit abc", text: line }], [])).toHaveLength(1);
+  });
+
+  it("keeps every other pattern and the .env values in code", () => {
     const token = "ghp_" + "a".repeat(36);
-    expect(allowed(`const apiKey = process.env.API_KEY; // ${token}`).map((f) => f.kind)).toContain("GitHub token");
-  });
-
-  it("still blocks a value of an .env file, even written like a reference", () => {
-    const env = [{ name: "API_KEY", file: ".env", value: "process.env.REALVALUE" }];
-    expect(scanLines(["const apiKey = process.env.REALVALUE;"], env, { allowEnvReferences: true })).toMatchObject([
-      { kind: "value from an .env file", excerpt: ".env:API_KEY" },
-    ]);
+    expect(scan("a.ts", `const apiKey = process.env.API_KEY; // ${token}`).map((f) => f.kind)).toContain("GitHub token");
+    const env = [{ name: "API_KEY", file: ".env", value: "settings.realvalue" }];
+    expect(scan("a.ts", "const apiKey = settings.realvalue;", env)).toMatchObject([{ kind: "value from an .env file" }]);
   });
 
   it("does not change engkit prompt", () => {
@@ -59,9 +100,16 @@ describe("environment references are not secrets (closed list)", () => {
 });
 
 describe("fixed exclusions", () => {
-  it("knows .env files and lockfiles by name", () => {
-    for (const f of [".env", ".env.example", ".ENV.local", "a/b/.env.production", ".envrc", ".env/secrets.txt"]) expect(isEnvPath(f)).toBe(true);
-    for (const f of ["env.ts", "src/environment.ts", "a.env.md"]) expect(isEnvPath(f)).toBe(false);
+  it("knows sensitive files and lockfiles by name", () => {
+    const sensitive = [
+      ".env", ".env.example", ".ENV.local", "a/b/.env.production", ".envrc", ".env/secrets.txt", "prod.env", "config/Prod.ENV",
+      "prod.env.local", "a.env.md", "server.pem", "tls/server.KEY", "keys.p12", "cert.pfx", "id_rsa", "id_rsa.pub",
+      ".ssh/id_ed25519", "id_ed25519_work", ".npmrc", "web/.npmrc", ".pypirc", "credentials.json", "credentials-prod.json",
+      "gcp/Credentials_ci.json",
+    ];
+    for (const f of sensitive) expect(isSensitivePath(f), f).toBe(true);
+    const fine = ["env.ts", "src/environment.ts", "keys.ts", "monkey.txt", "pem.md", "npmrc.md", "credentials.ts", "my-credentials.json", "ids/rsa.ts"];
+    for (const f of fine) expect(isSensitivePath(f), f).toBe(false);
     for (const f of ["package-lock.json", "web/package-lock.json", "yarn.lock", "go.sum", "Cargo.lock"]) expect(isLockfile(f)).toBe(true);
     for (const f of ["package.json", "my-yarn.lock.md"]) expect(isLockfile(f)).toBe(false);
   });
@@ -84,7 +132,7 @@ describe("fixed exclusions", () => {
       { path: "logo.bin", reason: "binary" },
       { path: "package-lock.json", reason: "lockfile" },
     ]);
-    expect(changes.envFiles).toEqual(expect.arrayContaining([".env", "sub/.env.example", ".env.local", "settings.txt", "old.txt", ".env.new"]));
+    expect(changes.sensitive).toEqual(expect.arrayContaining([".env", "sub/.env.example", ".env.local", "settings.txt", "old.txt", ".env.new"]));
     expect(changes.files[0]!.patch).toContain("+export const a = 1;");
   });
 

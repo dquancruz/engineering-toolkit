@@ -1,5 +1,5 @@
 import { runGit } from "../git/exec.js";
-import { isEnvPath, isLockfile } from "./exclude.js";
+import { isLockfile, isSensitivePath } from "./exclude.js";
 
 export class CollectError extends Error {}
 
@@ -17,8 +17,8 @@ export interface Changes {
   files: ChangedFile[];
   /** Left out: only the name is sent. */
   omitted: { path: string; reason: "lockfile" | "binary" }[];
-  /** `.env*` files left out. Their names are never sent. */
-  envFiles: string[];
+  /** Files that hold secrets, left out. Their names are never sent. */
+  sensitive: string[];
 }
 
 // No external diff tools or text conversions: reading a repository must not run its programs.
@@ -52,16 +52,16 @@ function parseNumstat(text: string): Stat[] {
 }
 
 /**
- * The changes selected by `selector` (`["--cached"]` or `["base...HEAD"]`), without `.env*` files,
+ * The changes selected by `selector` (`["--cached"]` or `["base...HEAD"]`), without sensitive files,
  * lockfiles and binaries.
  */
 export function collectChanges(root: string, selector: string[], withPatch: boolean): Changes {
   const stats = parseNumstat(git(root, ["diff", ...SAFE, "--numstat", "-z", ...selector, "--"]));
-  const changes: Changes = { files: [], omitted: [], envFiles: [] };
+  const changes: Changes = { files: [], omitted: [], sensitive: [] };
   for (const s of stats) {
     const names = s.oldPath === undefined ? [s.path] : [s.oldPath, s.path];
-    if (names.some(isEnvPath)) {
-      changes.envFiles.push(...names);
+    if (names.some(isSensitivePath)) {
+      changes.sensitive.push(...names);
     } else if (names.some(isLockfile)) {
       changes.omitted.push({ path: s.path, reason: "lockfile" });
     } else if (s.added === "-" || s.deleted === "-") {
