@@ -21,9 +21,10 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 
 ## Decisions
 
-- `engkit ai` is off unless `.engkit.json` has `ai.enabled: true`. It sends the least it can: `ai pr` sends no diff without `--with-diff`; `.env*` files are never sent, lockfiles and binaries only by name; none of this is configurable.
-- The secret check of `engkit prompt` blocks the request with no override. Its only exception is a closed list of environment references; false positives are accepted over a looser rule.
-- `--dry-run` never calls the API. `--yes` skips only the question before sending: committing and creating a pull request always need a person at a terminal, so an agent cannot use these commands to get around its guards. engkit never pushes.
+- `engkit ai` is off unless `.engkit.json` has `ai.enabled: true`. It sends the least it can: `ai pr` sends no diff without `--with-diff`; `.env`, key and credential files are never sent (not even their names), lockfiles and binaries only by name; none of this is configurable.
+- The secret check of `engkit prompt` blocks the request with no override flag. In code files an unquoted reference is not a "secret assignment" (this replaced a closed list of environment references, which blocked ordinary code, like reading a token limit from a request object); configuration and unknown file types keep the strict rule.
+- Other false positives are accepted one by one in `.engkit-secrets-baseline.json` (hash of file, rule and value, with a reason), reviewed in each pull request. `engkit prompt` is unchanged and has no baseline.
+- `--dry-run` never calls the API. `--yes` skips only the question before sending: committing, creating a pull request and accepting a finding are always asked at a terminal. That stops unattended runs, it is not a security boundary. engkit never pushes.
 - Official SDK (`@anthropic-ai/sdk`), default model `claude-sonnet-5-5` (`ai.model`). Thinking is turned off for Sonnet 5.5 and Haiku 5.5 so it does not use up the small output limit. No refusal fallback: the diff only goes to the model shown before sending. SDK logging and tracing are off.
 - No test calls the API: commands use a fake client, the SDK adapter a fake `fetch`.
 
@@ -63,8 +64,6 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 - AI features come last and read `ANTHROPIC_API_KEY`; without it they fail with a clear message.
 
 ## Future ideas
-
-- **Fewer false positives in the secret check.** Names with `token` or `secret` assigned to a variable (`max_tokens: request.maxTokens`) block `engkit ai`; the code of phase 10 blocks itself. Any change needs tests that literals still block.
 
 - **Make the tests that assume Linux portable.** CI runs the whole suite on Ubuntu only; Windows and macOS run just `test/agent` (the guard is the part that runs on every developer machine). Several other tests assume Linux (for example `/dev/null` and path separators; `test/global-setup.ts` already starts `npm` through a shell on Windows). Make them portable and run the full suite on all three systems.
 

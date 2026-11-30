@@ -843,6 +843,7 @@ engkit ai commit              # asks before sending, then asks before committing
 engkit ai pr                  # title and description of this branch's pull request, only printed
 engkit ai pr --with-diff      # sends the diff too
 engkit ai pr --create         # creates it with gh, after a confirmation
+engkit ai baseline add --reason "fake tokens of the tests"   # accept reviewed findings
 ```
 
 | Setting in `ai` | Default | Meaning |
@@ -856,16 +857,47 @@ engkit ai pr --create         # creates it with gh, after a confirmation
 
 **What is sent.** `ai commit`: the diff of `git diff --staged` and the list of files. `ai pr`: branch names, the full commit messages of `base..HEAD` (trailers included) and the list of changed files with line counts; the diff only with `--with-diff`. Never sent, with no option to change it:
 
-- `.env*` files, `.env.example` included, and renames from or to them; not even their names.
+- Files that usually hold secrets, **not even their names**, renames from or to them included: `.env*` (`.env.example` too), `*.env`, `*.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.pypirc`, `credentials*.json`. The patterns ignore case and apply to every folder of a path. A commit message or another file that mentions one of those names is sent as written.
 - The content of lockfiles (npm, yarn, pnpm, bun, Deno, Cargo, Poetry, uv, Pipenv, Composer, Bundler, Go, NuGet, Gradle, Nix, Pub, CocoaPods, Mix) and of binaries; only their names.
 
-**Secrets.** Everything that would be sent (added, removed and context lines, names, messages) goes through the secret check of [`engkit prompt`](#engkit-prompt), plus your `.env` values and the API key in use. If something is found, nothing is sent; there is no `--allow-secrets` here. One exception: a "secret assignment" is ignored when the unquoted value is exactly `process.env.X`, `import.meta.env.X`, `os.environ["X"]`, `os.environ.get("X")` or `os.getenv("X")` followed by nothing but closing punctuation. A literal, a concatenation or a fallback value still blocks.
+**Secrets.** Everything that would be sent (added, removed and context lines, names, messages) goes through the secret check of [`engkit prompt`](#engkit-prompt), plus your `.env` values and the API key in use. If something is found, nothing is sent; there is no `--allow-secrets` here.
 
-The check is a heuristic with false positives: any name containing `token`, `secret`, `password` or `api_key` assigned to something of 12 characters or more blocks, such as `max_tokens: request.maxTokens`. Then write that message yourself.
+The "secret assignment" rule (a name containing `token`, `secret`, `password`, `api_key`... that is assigned a value) depends on the file. All other patterns work the same everywhere.
+
+| Where | Not a finding | Still blocks |
+|---|---|---|
+| Code: `.ts .tsx .js .mjs .cjs .py .go .java .cs .rb .php` | an unquoted identifier, member access or call, such as a token limit read from `request.maxTokens`, `await getToken()` or `os.getenv("DB_PASSWORD")` | quoted literals, also concatenated, as a fallback or as an argument; unquoted values that are not references (numbers, `abcd-efgh-ijkl`); assignments inside a string or a comment |
+| Everything else (`.yaml .yml .ini .properties .toml .conf`, `.json`, `.sh`, `.md`..., commit messages and names) | nothing: the rule applies as in `engkit prompt` | any value of 12 characters or more |
+
+Only literals that start with 12 characters of the kind a token is made of (letters, digits, `/ + _ = . -`) are reported, and an upper-case name that is the only argument of a call or index is read as the name of a variable. The check reads one line at a time: it does not know that a line is inside a multi-line string or comment opened earlier, nor that an expression continues on the next line, and it does not match quoted keys (`"password": "..."`). It is a heuristic, not a replacement for a secret scanner.
+
+**Reviewed exceptions: `.engkit-secrets-baseline.json`.** For findings that are not secrets (fake values in tests, examples):
+
+```bash
+git add <files>
+engkit ai baseline add --reason "fake tokens used by the tests"
+```
+
+It checks the **staged** changes, shows each new finding masked, asks (default no; it needs a terminal and has no `--yes`) and appends one entry per finding:
+
+```json
+{
+  "version": 1,
+  "findings": [
+    { "fingerprint": "<SHA-256 of file, rule and value>", "file": "test/auth.test.ts", "rule": "GitHub token", "reason": "fake tokens used by the tests" }
+  ]
+}
+```
+
+- The value is never stored. An entry accepts only that value, under that rule, in that file; a renamed file or a changed value blocks again. For a private key the value includes the lines of the key.
+- An entry without a reason (or with unknown fields) is an error. Your `.env` values, your API key and findings in commit messages or names cannot be accepted.
+- **Review the file's changes in every pull request.** An entry lets that value be sent from then on, and anyone who can edit the file can add one. A fingerprint of a weak password can also be guessed offline: never accept a real secret, remove it and replace it.
 
 **Size.** Over `maxDiffChars` nothing is sent and nothing is cut: the largest files are listed. Split the commit or raise the limit.
 
 **Confirmations.** Before sending, the files, characters, approximate tokens (characters / 3, computed locally), model and destination host are shown, and the default answer is no. `--yes` skips only that question.
+
+The terminal requirement of the second questions (and of `baseline add`) keeps scripts and agents from confirming by accident. It is not a security boundary: a program that creates its own terminal can answer.
 
 - `ai commit` prints the message to stdout and, only if it is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), asks again: commit, edit in the git editor, or cancel (default). This needs a terminal. If the staged changes changed meanwhile, nothing is committed. Git hooks run as usual.
 - `ai pr` prints the title, a blank line and the description, with `@mentions` wrapped in backticks. `--create` needs a terminal, [`gh`](https://cli.github.com/) logged in, and the branch pushed to `origin` at your current commit; it checks this before sending anything, asks again (default no) and calls `gh pr create --head`, so nothing is ever pushed or forked. It expects `origin` to be the repository of the pull request (not a fork).
