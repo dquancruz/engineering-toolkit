@@ -6,10 +6,11 @@ import { BASELINE_FILE } from "../../src/ai/baseline.js";
 import { runAiBaselineAdd } from "../../src/commands/ai-baseline.js";
 import { git } from "../git-helpers.js";
 import { FakeAsker } from "../prompt/helpers.js";
-import { FakeClient, KEY, aiRepo, commitRun, prRun, commitAll, stage, testEnv, write } from "./helpers.js";
+import { ENV_FILE_VALUE, KEY, fakeToken } from "./fixtures.js";
+import { FakeClient, aiRepo, commitRun, prRun, commitAll, stage, testEnv, write } from "./helpers.js";
 
-const VALUE = "ghp_" + "e".repeat(36);
-const OTHER = "ghp_" + "f".repeat(36);
+const VALUE = fakeToken("e");
+const OTHER = fakeToken("f");
 const line = (value: string) => `export const fixture = "${value}";\n`;
 
 const yes = () => new FakeAsker({ confirm: () => true });
@@ -140,12 +141,12 @@ describe("engkit ai baseline add", () => {
 
   it("never accepts an .env value or the API key", async () => {
     const dir = aiRepo();
-    write(dir, ".env", "SERVICE_PASSWORD=plain-words-here\n");
-    stage(dir, { "a.txt": `plain-words-here\n${KEY}\n` });
+    write(dir, ".env", `SERVICE_PASSWORD=${ENV_FILE_VALUE}\n`);
+    stage(dir, { "a.txt": `${ENV_FILE_VALUE}\n${KEY}\n` });
     const r = await add(dir);
     expect(r.err).toContain("it is a value of one of your .env files");
     expect(r.err).toContain("it is the API key in use");
-    expect(r.err).not.toContain("plain-words-here");
+    expect(r.err).not.toContain(ENV_FILE_VALUE);
     expect(r.err).not.toContain(KEY);
     // the key also matches a token pattern, which on its own could be accepted: the commit stays blocked
     expect(await commitCode(dir)).toBe(1);

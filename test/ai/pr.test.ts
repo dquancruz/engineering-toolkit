@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { git, newRepo } from "../git-helpers.js";
 import { FakeAsker } from "../prompt/helpers.js";
-import { FakeClient, KEY, aiRepo, commitAll, fakeGh, prRun, write } from "./helpers.js";
+import { KEY, fakeToken } from "./fixtures.js";
+import { FakeClient, aiRepo, commitAll, fakeGh, prRun, write } from "./helpers.js";
 
 const ANSWER = "Add a greeting\n\n## What\n\nAdds `hello`. Thanks @octocat and @org/team.";
 
@@ -70,7 +71,7 @@ describe("engkit ai pr", () => {
 
   it("--with-diff checks the diff for secrets", async () => {
     const dir = branchRepo();
-    commitAll(dir, "feat: config", { "c.ts": `const t = "${"ghp_" + "c".repeat(36)}";\n` });
+    commitAll(dir, "feat: config", { "c.ts": `const t = "${fakeToken("c")}";\n` });
     const client = new FakeClient(ANSWER);
     expect((await prRun(dir, client, { yes: true, withDiff: true })).code).toBe(1);
     expect(client.settings).toEqual([]);
@@ -78,7 +79,7 @@ describe("engkit ai pr", () => {
 
   it("checks commit messages for secrets", async () => {
     const dir = branchRepo();
-    const token = "ghp_" + "d".repeat(36);
+    const token = fakeToken("d");
     commitAll(dir, `fix: rotate\n\nold one: ${token}`);
     const client = new FakeClient(ANSWER);
     const r = await prRun(dir, client, { yes: true });

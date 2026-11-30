@@ -8,9 +8,7 @@ import { runAiPr, type AiPrDeps, type AiPrOptions } from "../../src/commands/ai-
 import type { AiOptions } from "../../src/ai/session.js";
 import type { Lang } from "../../src/i18n/index.js";
 import { git, newRepo } from "../git-helpers.js";
-
-/** Not a real key; built in parts so secret scanners ignore this file. */
-export const KEY = "sk-" + "ant-" + "test-" + "0123456789abcdefghijklmnop";
+import { KEY } from "./fixtures.js";
 
 export function write(dir: string, file: string, content: string | Buffer): void {
   fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });

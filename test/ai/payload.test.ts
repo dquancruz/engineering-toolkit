@@ -4,9 +4,9 @@ import { collectChanges } from "../../src/ai/diff.js";
 import { scanPayload, type Section } from "../../src/ai/payload.js";
 import { scanForSecrets, type EnvValue } from "../../src/prompt/secrets.js";
 import { git } from "../git-helpers.js";
+import { DASHED_VALUE, LITERAL, NUMBER_VALUE, fakeToken, src } from "./fixtures.js";
 import { aiRepo, commitAll, stage, write } from "./helpers.js";
 
-const LITERAL = "abcd1234efgh5678ijkl";
 const patch = (file: string, line: string, oldFile?: string): Section => ({
   title: "Diff",
   label: `diff of ${file}`,
@@ -15,87 +15,95 @@ const patch = (file: string, line: string, oldFile?: string): Section => ({
   ...(oldFile ? { oldFile } : {}),
 });
 const scan = (file: string, line: string, env: EnvValue[] = []) => scanPayload([patch(file, line)], env);
+/** Rows of [file or name, example line], with the lines passed through `src`. */
+const examples = (rows: [string, string][]) => rows.map(([first, line]) => [first, src(line)] as const);
 
 describe("in code files an unquoted reference is not a secret assignment", () => {
-  it.each([
-    ["a.ts", "const apiKey = process.env.ANTHROPIC_API_KEY;"],
-    ["a.ts", "  max_tokens: request.maxTokens,"],
-    ["a.ts", "const maxTokens = config.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS[request.command];"],
-    ["a.tsx", "<Field apiKey={settings.apiKey} />; const token = options?.accessToken!;"],
-    ["a.js", "  apiKey: settings.apiKey,"],
-    ["a.mjs", "const token = await getAccessTokenFromVault();"],
-    ["a.cjs", "const secret = loadSecretFromStore(name, 'utf-8')"],
-    ["a.ts", "const secretToken = import.meta.env.VITE_SECRET_TOKEN"],
-    ["a.ts", 'const apiKey = process.env["ANTHROPIC_API_KEY"] || undefined;'],
-    ["a.py", 'secret_key = os.environ["SECRET_KEY"]'],
-    ["a.py", 'password = os.getenv("DATABASE_PASSWORD")'],
-    ["a.py", "api_key=settings.api_key,  # from the settings"],
-    ["a.go", "password := readPasswordFromFile(path)"],
-    ["a.go", "if token == expectedTokenValue {"],
-    ["A.java", "this.password = passwordEncoder.encode(rawPassword);"],
-    ["A.cs", "var token = tokenProvider.GetToken(userId);"],
-    ["a.rb", "secret_key = Rails.application.credentials.secret_key_base"],
-    ["a.php", "$config = ['x' => 1]; token = build_token_for_user($user);"],
-  ])("%s: %s", (file, line) => {
+  it.each(
+    examples([
+      ["a.ts", "const apiKey~ = process.env.ANTHROPIC_API_KEY;"],
+      ["a.ts", "  max_tokens~: request.maxTokens,"],
+      ["a.ts", "const maxTokens~ = config.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS[request.command];"],
+      ["a.tsx", "<Field apiKey~={settings.apiKey} />; const token~ = options?.accessToken!;"],
+      ["a.js", "  apiKey~: settings.apiKey,"],
+      ["a.mjs", "const token~ = await getAccessTokenFromVault();"],
+      ["a.cjs", "const secret~ = loadSecretFromStore(name, 'utf-8')"],
+      ["a.ts", "const secretToken~ = import.meta.env.VITE_SECRET_TOKEN"],
+      ["a.ts", 'const apiKey~ = process.env["ANTHROPIC_API_KEY"] || undefined;'],
+      ["a.py", 'secret_key~ = os.environ["SECRET_KEY"]'],
+      ["a.py", 'password~ = os.getenv("DATABASE_PASSWORD")'],
+      ["a.py", "api_key~=settings.api_key,  # from the settings"],
+      ["a.go", "password~ := readPasswordFromFile(path)"],
+      ["a.go", "if token~ == expectedTokenValue {"],
+      ["A.java", "this.password~ = passwordEncoder.encode(rawPassword);"],
+      ["A.cs", "var token~ = tokenProvider.GetToken(userId);"],
+      ["a.rb", "secret_key~ = Rails.application.credentials.secret_key_base"],
+      ["a.php", "$config = ['x' => 1]; token~ = build_token_for_user($user);"],
+    ])
+  )("%s: %s", (file, line) => {
     expect(scan(file, line)).toEqual([]);
   });
 
-  it.each([
-    ["a literal", `const apiKey = "${LITERAL}";`],
-    ["a single-quoted literal", `const apiKey = '${LITERAL}';`],
-    ["a template literal", `const apiKey = \`${LITERAL}\`;`],
-    ["an unquoted number", "const password = 123456789012345;"],
-    ["a value that is not an identifier", "const password = abcd-efgh-ijkl-mnop"],
-    ["a literal concatenated to a reference", `const apiKey = process.env.PREFIX + "${LITERAL}";`],
-    ["a literal fallback", `const apiKey = process.env.API_KEY ?? "${LITERAL}";`],
-    ["an or fallback", `const apiKey = process.env.API_KEY || "${LITERAL}"`],
-    ["a literal argument", `const token = signToken("${LITERAL}");`],
-    ["a default argument", `const apiKey = lookup(name, "${LITERAL}")`],
-    ["a literal in a ternary", `const token = isTest ? "${LITERAL}" : other;`],
-    ["a second literal on the line", `const token = a.b; const secret = "${LITERAL}";`],
-    ["an assignment inside a string", `const url = "https://x.test/?token=${LITERAL}";`],
-    ["an assignment inside a comment", `// API_KEY=${LITERAL}`],
-    ["an assignment after code in a comment", `run(); /* token: ${LITERAL} */`],
-    ["a line of a block comment", ` * password = ${LITERAL}`],
-    ["a chained assignment", `const apiKey = holder.password=${LITERAL}`],
-  ])("still blocks %s", (_name, line) => {
+  it.each(
+    examples([
+      ["a literal", `const apiKey~ = "${LITERAL}";`],
+      ["a single-quoted literal", `const apiKey~ = '${LITERAL}';`],
+      ["a template literal", `const apiKey~ = \`${LITERAL}\`;`],
+      ["an unquoted number", `const password~ = ${NUMBER_VALUE};`],
+      ["a value that is not an identifier", `const password~ = ${DASHED_VALUE}`],
+      ["a literal concatenated to a reference", `const apiKey~ = process.env.PREFIX + "${LITERAL}";`],
+      ["a literal fallback", `const apiKey~ = process.env.API_KEY ?? "${LITERAL}";`],
+      ["an or fallback", `const apiKey~ = process.env.API_KEY || "${LITERAL}"`],
+      ["a literal argument", `const token~ = signToken("${LITERAL}");`],
+      ["a default argument", `const apiKey~ = lookup(name, "${LITERAL}")`],
+      ["a literal in a ternary", `const token~ = isTest ? "${LITERAL}" : other;`],
+      ["a second literal on the line", `const token~ = a.b; const secret~ = "${LITERAL}";`],
+      ["an assignment inside a string", `const url = "https://x.test/?token~=${LITERAL}";`],
+      ["an assignment inside a comment", `// API_KEY~=${LITERAL}`],
+      ["an assignment after code in a comment", `run(); /* token~: ${LITERAL} */`],
+      ["a line of a block comment", ` * password~ = ${LITERAL}`],
+      ["a chained assignment", `const apiKey~ = holder.password~=${LITERAL}`],
+    ])
+  )("still blocks %s", (_name, line) => {
     expect(scan("a.ts", line)).not.toEqual([]);
   });
 
-  it.each([
-    ["a.py", `api_key = os.environ.get("API_KEY", "${LITERAL}")`],
-    ["a.py", `# password=${LITERAL}`],
-    ["a.py", `connect("db password=${LITERAL}")`],
-    ["a.rb", `token = ENV.fetch("TOKEN", "${LITERAL}")`],
-    ["a.php", `# secret: ${LITERAL}`],
-  ])("still blocks in %s: %s", (file, line) => {
+  it.each(
+    examples([
+      ["a.py", `api_key~ = os.environ.get("API_KEY", "${LITERAL}")`],
+      ["a.py", `# password~=${LITERAL}`],
+      ["a.py", `connect("db password~=${LITERAL}")`],
+      ["a.rb", `token~ = ENV.fetch("TOKEN", "${LITERAL}")`],
+      ["a.php", `# secret~: ${LITERAL}`],
+    ])
+  )("still blocks in %s: %s", (file, line) => {
     expect(scan(file, line)).not.toEqual([]);
   });
 
   it.each([".env.sample.txt", "a.yaml", "a.yml", "a.ini", "a.properties", "a.toml", "a.conf", "a.json", "a.sh", "a.md", "Dockerfile", "a.ts.bak"])(
     "keeps the rule as it is in %s",
     (file) => {
-      expect(scan(file, "max_tokens: request.maxTokens")).toHaveLength(1);
-      expect(scan(file, `api_key=${LITERAL}`)).toHaveLength(1);
+      expect(scan(file, src("max_tokens~: request.maxTokens"))).toHaveLength(1);
+      expect(scan(file, src(`api_key~=${LITERAL}`))).toHaveLength(1);
     }
   );
 
   it("keeps it strict for a rename from configuration, and outside a diff", () => {
-    const line = "token: request.accessToken";
+    const line = src("token~: request.accessToken");
     expect(scanPayload([patch("a.ts", line, "a.yaml")], [])).toHaveLength(1);
     expect(scanPayload([patch("b.ts", line, "a.js")], [])).toEqual([]);
     expect(scanPayload([{ title: "Commits", label: "message of commit abc", text: line }], [])).toHaveLength(1);
   });
 
   it("keeps every other pattern and the .env values in code", () => {
-    const token = "ghp_" + "a".repeat(36);
-    expect(scan("a.ts", `const apiKey = process.env.API_KEY; // ${token}`).map((f) => f.kind)).toContain("GitHub token");
+    const token = fakeToken("a");
+    expect(scan("a.ts", src(`const apiKey~ = process.env.API_KEY; // ${token}`)).map((f) => f.kind)).toContain("GitHub token");
     const env = [{ name: "API_KEY", file: ".env", value: "settings.realvalue" }];
-    expect(scan("a.ts", "const apiKey = settings.realvalue;", env)).toMatchObject([{ kind: "value from an .env file" }]);
+    expect(scan("a.ts", src("const apiKey~ = settings.realvalue;"), env)).toMatchObject([{ kind: "value from an .env file" }]);
   });
 
   it("does not change engkit prompt", () => {
-    expect(scanForSecrets({ context: "const apiKey = process.env.ANTHROPIC_API_KEY;" })).toHaveLength(1);
+    expect(scanForSecrets({ context: src("const apiKey~ = process.env.ANTHROPIC_API_KEY;") })).toHaveLength(1);
   });
 });
 

@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { git } from "../git-helpers.js";
 import { tmpDir } from "../helpers.js";
 import { FakeAsker } from "../prompt/helpers.js";
-import { FakeClient, KEY, aiRepo, commitAll, commitRun, head, stage, testEnv, write } from "./helpers.js";
+import { ENV_FILE_PASSWORD, ENV_FILE_VALUE, KEY, UNUSUAL_KEY, fakeToken, src } from "./fixtures.js";
+import { FakeClient, aiRepo, commitAll, commitRun, head, stage, testEnv, write } from "./helpers.js";
 
 const staged = (ai?: Record<string, unknown>) => {
   const dir = aiRepo(ai);
@@ -131,13 +132,13 @@ describe("engkit ai commit: sending", () => {
 
   it("never sends .env content or names, nor the content of lockfiles", async () => {
     const dir = staged();
-    stage(dir, { ".env.production": "PASSWORD=supersecretvalue\n", "yarn.lock": "lockcontent\n" });
+    stage(dir, { ".env.production": `PASSWORD=${ENV_FILE_PASSWORD}\n`, "yarn.lock": "lockcontent\n" });
     const client = new FakeClient();
     const r = await commitRun(dir, client, { yes: true });
     expect(r.err).toContain("left out .env.production");
     const { user } = client.requests[0]!;
     expect(user).not.toContain(".env");
-    expect(user).not.toContain("supersecretvalue");
+    expect(user).not.toContain(ENV_FILE_PASSWORD);
     expect(user).not.toContain("lockcontent");
     expect(user).toContain("yarn.lock (lockfile)");
   });
@@ -178,7 +179,7 @@ describe("engkit ai commit: sending", () => {
 });
 
 describe("engkit ai commit: secrets", () => {
-  const token = "ghp_" + "b".repeat(36);
+  const token = fakeToken("b");
 
   async function blocked(dir: string, deps = {}) {
     const client = new FakeClient();
@@ -206,17 +207,17 @@ describe("engkit ai commit: secrets", () => {
 
   it("blocks a value of an .env file next to a changed file", async () => {
     const dir = aiRepo();
-    write(dir, "app/.env", "SERVICE_PASSWORD=plain-words-here\n");
-    stage(dir, { "app/config.ts": 'export const x = "plain-words-here";\n' });
+    write(dir, "app/.env", `SERVICE_PASSWORD=${ENV_FILE_VALUE}\n`);
+    stage(dir, { "app/config.ts": `export const x = "${ENV_FILE_VALUE}";\n` });
     const err = await blocked(dir);
     expect(err).toContain("SERVICE_PASSWORD");
-    expect(err).not.toContain("plain-words-here");
+    expect(err).not.toContain(ENV_FILE_VALUE);
   });
 
   it("blocks the API key in use, whatever it looks like", async () => {
     const dir = aiRepo();
-    stage(dir, { "a.txt": "unusual-key-value\n" });
-    await blocked(dir, { env: testEnv({ ANTHROPIC_API_KEY: "unusual-key-value" }) });
+    stage(dir, { "a.txt": `${UNUSUAL_KEY}\n` });
+    await blocked(dir, { env: testEnv({ ANTHROPIC_API_KEY: UNUSUAL_KEY }) });
   });
 
   it("blocks a secret in a file name without repeating it", async () => {
@@ -234,7 +235,7 @@ describe("engkit ai commit: secrets", () => {
 
   it("sends code that only reads the environment", async () => {
     const dir = aiRepo();
-    stage(dir, { "a.ts": "export const apiKey = process.env.ANTHROPIC_API_KEY;\n" });
+    stage(dir, { "a.ts": src("export const apiKey~ = process.env.ANTHROPIC_API_KEY;\n") });
     expect((await commitRun(dir, new FakeClient(), { yes: true })).code).toBe(0);
   });
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAnthropicClient, thinkingFor } from "../../src/ai/anthropic.js";
 import { AiError } from "../../src/ai/client.js";
-import { KEY } from "./helpers.js";
+import { KEY } from "./fixtures.js";
 
 // The real SDK with a fake fetch: nothing leaves the machine.
 
