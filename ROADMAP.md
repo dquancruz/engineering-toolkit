@@ -16,10 +16,17 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 7 | **Requirements and rebuild profiles**: non-functional requirements and constraints, rebuild plan with vertical slices, strangler and data plans, `engkit requirements`, `engkit testplan` | Done |
 | 8 | **Utilities web app** (`web/`): JSON formatter and type generator, format converter, regex tester, JWT decoder (static site, nothing leaves the browser) | Done |
 | 9 | **Mermaid in the web app**: live diagrams with syntax errors, SVG and PNG export, Mermaid code from tables, on its own page | Done |
-| 10 | **AI features**: `engkit ai commit`, `engkit ai pr` (needs `ANTHROPIC_API_KEY`) | Planned |
+| 10 | **AI features**: `engkit ai commit`, `engkit ai pr`, off by default (needs `ANTHROPIC_API_KEY`) | In review |
 | 11 | **The rest**: `engkit mock`, `engkit scaffold` | Planned |
 
 ## Decisions
+
+- `engkit ai` is off unless `.engkit.json` has `ai.enabled: true`. It sends the least it can: `ai pr` sends no diff without `--with-diff`; `.env`, key and credential files are never sent (not even their names), lockfiles and binaries only by name; none of this is configurable.
+- The secret check of `engkit prompt` blocks the request with no override flag. In code files an unquoted reference is not a "secret assignment" (this replaced a closed list of environment references, which blocked ordinary code, like reading a token limit from a request object); configuration and unknown file types keep the strict rule.
+- Other false positives are accepted one by one in `.engkit-secrets-baseline.json` (hash of file, rule and value, with a reason), reviewed in each pull request. `engkit prompt` is unchanged and has no baseline.
+- `--dry-run` never calls the API. `--yes` skips only the question before sending: committing, creating a pull request and accepting a finding are always asked at a terminal. That stops unattended runs, it is not a security boundary. engkit never pushes.
+- Official SDK (`@anthropic-ai/sdk`), default model `claude-sonnet-5-5` (`ai.model`). Thinking is turned off for Sonnet 5.5 and Haiku 5.5 so it does not use up the small output limit. No refusal fallback: the diff only goes to the model shown before sending. SDK logging and tracing are off.
+- No test calls the API: commands use a fake client, the SDK adapter a fake `fetch`.
 
 - `web/` is a separate package (Vite, Preact, TypeScript) with its own lockfile: no workspaces, nothing shared with the CLI, nothing in the npm tarball. Its logic is in `web/src/core` should the CLI need it later.
 - Web privacy is enforced and tested: a Content-Security-Policy with `connect-src 'none'`, a reviewed scan of the build and browser tests. Libraries with network or `eval` code are avoided (`csv-parse` instead of `papaparse`).

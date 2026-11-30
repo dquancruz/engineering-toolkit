@@ -11,6 +11,10 @@ export interface SecretFinding {
   excerpt: string;
 }
 
+/** A name that suggests a secret, up to the `:` or `=` after it. */
+const ASSIGNMENT_NAME = String.raw`\b[\w-]*(?:api[_-]?key|secret|token|passwd|password|private[_-]?key|access[_-]?key)[\w-]*\s*`;
+const ASSIGNMENT_HEAD = `${ASSIGNMENT_NAME}[:=]\\s*`;
+
 const PATTERNS: { kind: string; re: RegExp }[] = [
   { kind: "private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
   { kind: "AWS access key", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
@@ -24,7 +28,7 @@ const PATTERNS: { kind: string; re: RegExp }[] = [
   { kind: "URL with credentials", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]{3,}@[^\s/]+/gi },
   {
     kind: "secret assignment",
-    re: /\b[\w-]*(?:api[_-]?key|secret|token|passwd|password|private[_-]?key|access[_-]?key)[\w-]*\s*[:=]\s*["']?[A-Za-z0-9/+_=.-]{12,}/gi,
+    re: new RegExp(`${ASSIGNMENT_HEAD}["']?[A-Za-z0-9/+_=.-]{12,}`, "gi"),
   },
 ];
 
@@ -72,30 +76,76 @@ export function loadEnvSecrets(cwd: string): EnvValue[] {
   return out;
 }
 
-/** Looks for secrets in every element. `env` are the values returned by `loadEnvSecrets`. */
-export function scanForSecrets(answers: PromptAnswers, env: EnvValue[] = []): SecretFinding[] {
-  const findings: SecretFinding[] = [];
-  for (const id of ELEMENT_IDS) {
-    elementLines(answers, id).forEach((text, i) => {
-      const line = i + 1;
-      for (const { kind, re } of PATTERNS) {
-        for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
-          findings.push({ element: id, line, kind, excerpt: kind === "secret assignment" ? maskAssignment(m[0]) : mask(m[0]) });
+export interface TextFinding {
+  /** 1-based line. */
+  line: number;
+  kind: string;
+  /** Masked excerpt. A secret is never shown in full. */
+  excerpt: string;
+}
+
+export interface ValueFinding extends TextFinding {
+  /** The secret itself, to tell findings apart. Never print or store it. */
+  value: string;
+}
+
+export interface ScanOptions {
+  /**
+   * Replaces the "secret assignment" rule: called for every assignment to a name that suggests a secret,
+   * whatever follows, with the match ending where the value starts. Returns the value that makes it a finding,
+   * or null. The other patterns are not affected.
+   */
+  assignment?: (text: string, index: number, match: string) => string | null;
+}
+
+/** The value assigned at `start`: what is inside the quotes, or the text up to the next space. */
+export function assignedValue(text: string, start: number): string {
+  const rest = text.slice(start);
+  const quoted = /^(["'`])((?:\\.|(?!\1)[^\\])*)/.exec(rest);
+  return quoted ? quoted[2]! : /^\S*/.exec(rest)![0].replace(/[;,)\]}]+$/, "");
+}
+
+/** Looks for secrets in `lines`. `env` are the values returned by `loadEnvSecrets`. */
+export function scanLines(lines: string[], env: EnvValue[] = [], options: ScanOptions = {}): ValueFinding[] {
+  const findings: ValueFinding[] = [];
+  lines.forEach((text, i) => {
+    const line = i + 1;
+    for (const { kind, re } of PATTERNS) {
+      const assignment = kind === "secret assignment";
+      const search = assignment && options.assignment ? new RegExp(`${ASSIGNMENT_NAME}[:=]+\\s*`, "gi") : new RegExp(re.source, re.flags);
+      for (const m of text.matchAll(search)) {
+        if (!assignment) {
+          findings.push({ line, kind, excerpt: mask(m[0]), value: m[0] });
+          continue;
         }
+        const value = options.assignment
+          ? options.assignment(text, m.index, m[0])
+          : assignedValue(text, m.index + /^[^:=]*[:=]\s*/.exec(m[0])![0].length);
+        if (value !== null) findings.push({ line, kind, excerpt: maskAssignment(m[0]), value });
       }
-      for (const e of env) {
-        if (text.includes(e.value)) {
-          findings.push({ element: id, line, kind: "value from an .env file", excerpt: `${e.file}:${e.name}` });
-        }
-      }
-    });
-  }
-  // The same text can match two patterns (for example "sk-" key assigned to API_KEY): keep one finding per line and excerpt.
+    }
+    for (const e of env) {
+      if (text.includes(e.value)) findings.push({ line, kind: "value from an .env file", excerpt: `${e.file}:${e.name}`, value: e.value });
+    }
+  });
+  return unique(findings, (f) => `${f.line}:${f.kind}:${f.value}`);
+}
+
+function unique<T>(items: T[], key: (item: T) => string): T[] {
   const seen = new Set<string>();
-  return findings.filter((f) => {
-    const key = `${f.element}:${f.line}:${f.excerpt}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
+  return items.filter((item) => {
+    const k = key(item);
+    if (seen.has(k)) return false;
+    seen.add(k);
     return true;
+  });
+}
+
+/** Looks for secrets in every element of a prompt. */
+export function scanForSecrets(answers: PromptAnswers, env: EnvValue[] = []): SecretFinding[] {
+  return ELEMENT_IDS.flatMap((element) => {
+    const findings = scanLines(elementLines(answers, element), env).map(({ value: _value, ...f }) => ({ element, ...f }));
+    // The same text can match two patterns (for example "sk-" key assigned to API_KEY): keep one finding per line and excerpt.
+    return unique(findings, (f) => `${f.line}:${f.excerpt}`);
   });
 }

@@ -60,11 +60,11 @@ The CLI is not published to npm. `dist/` is not versioned, so releases ship a pr
 **Main method: install the tarball from a GitHub Release**
 
 ```bash
-npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.9.0/engineering-toolkit-0.9.0.tgz
+npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.10.0/engineering-toolkit-0.10.0.tgz
 engkit --help
 ```
 
-npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.9.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack` and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
+npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.10.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack` and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
 
 **Alternative: clone and link** (for development)
 
@@ -343,7 +343,7 @@ Use it in CI:
 - uses: actions/checkout@v7
   with:
     fetch-depth: 0        # full history, needed by adr-immutable and log-append-only
-- run: npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.9.0/engineering-toolkit-0.9.0.tgz
+- run: npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.10.0/engineering-toolkit-0.10.0.tgz
 - run: engkit check --strict
 ```
 
@@ -824,6 +824,96 @@ Files ending in `.example`, `.sample`, `.template`, `.dist`, `.bak`, `.orig`, `.
 Exit code: **0** ok, **1** missing variables (`check`), **2** a file could not be read, or there is nothing to do.
 
 With the [agent profile](#agent-profile-engkit-init---profile-agent), an agent can run `engkit env check` (it prints names only), but the guard blocks commands that name an `.env` file.
+
+### `engkit ai commit` and `engkit ai pr`
+
+Write a commit message or a pull request description with the [Anthropic API](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript). **Off by default**, and every real call costs money.
+
+> **Once you turn it on, the diff, file names and commit messages are sent to an external service. Check your organization's policy first.** What Anthropic keeps depends on your account; see [API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
+
+Turn it on per project in `.engkit.json` and export your key (`ANTHROPIC_API_KEY` is read from the environment only, never from a file, and is never printed):
+
+```json
+{ "ai": { "enabled": true } }
+```
+
+```bash
+engkit ai commit --dry-run    # checks and shows what would be sent; sends nothing
+engkit ai commit              # asks before sending, then asks before committing
+engkit ai pr                  # title and description of this branch's pull request, only printed
+engkit ai pr --with-diff      # sends the diff too
+engkit ai pr --create         # creates it with gh, after a confirmation
+engkit ai baseline add --reason "fake tokens of the tests"   # accept reviewed findings
+```
+
+| Setting in `ai` | Default | Meaning |
+|---|---|---|
+| `enabled` | none (off) | must be `true` |
+| `model` | `claude-sonnet-5-5` | any [model ID](https://platform.claude.com/docs/en/models/overview) |
+| `language` | `auto` | `auto` follows the last 20 commit subjects (they are sent too; English without history), or `es`, `en` |
+| `maxDiffChars` | `100000` | most characters sent in one request |
+| `maxOutputTokens` | `1024` (commit), `4096` (pr) | `max_tokens`, 1 to 16000; one value replaces both defaults |
+| `baseBranch` | default branch of `origin`, else `main` or `master` | base of `ai pr` (`--base` wins) |
+
+**What is sent.** `ai commit`: the diff of `git diff --staged` and the list of files. `ai pr`: branch names, the full commit messages of `base..HEAD` (trailers included) and the list of changed files with line counts; the diff only with `--with-diff`. Never sent, with no option to change it:
+
+- Files that usually hold secrets, **not even their names**, renames from or to them included: `.env*` (`.env.example` too), `*.env`, `*.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.pypirc`, `credentials*.json`. The patterns ignore case and apply to every folder of a path. A commit message or another file that mentions one of those names is sent as written.
+- The content of lockfiles (npm, yarn, pnpm, bun, Deno, Cargo, Poetry, uv, Pipenv, Composer, Bundler, Go, NuGet, Gradle, Nix, Pub, CocoaPods, Mix) and of binaries; only their names.
+
+**Secrets.** Everything that would be sent (added, removed and context lines, names, messages) goes through the secret check of [`engkit prompt`](#engkit-prompt), plus your `.env` values and the API key in use. If something is found, nothing is sent; there is no `--allow-secrets` here.
+
+The "secret assignment" rule (a name containing `token`, `secret`, `password`, `api_key`... that is assigned a value) depends on the file. All other patterns work the same everywhere.
+
+| Where | Not a finding | Still blocks |
+|---|---|---|
+| Code: `.ts .tsx .js .mjs .cjs .py .go .java .cs .rb .php` | an unquoted identifier, member access or call, such as a token limit read from `request.maxTokens`, `await getToken()` or `os.getenv("DB_PASSWORD")` | quoted literals, also concatenated, as a fallback or as an argument; unquoted values that are not references (numbers, `abcd-efgh-ijkl`); assignments inside a string or a comment |
+| Everything else (`.yaml .yml .ini .properties .toml .conf`, `.json`, `.sh`, `.md`..., commit messages and names) | nothing: the rule applies as in `engkit prompt` | any value of 12 characters or more |
+
+Only literals that start with 12 characters of the kind a token is made of (letters, digits, `/ + _ = . -`) are reported, and an upper-case name that is the only argument of a call or index is read as the name of a variable. The check reads one line at a time: it does not know that a line is inside a multi-line string or comment opened earlier, nor that an expression continues on the next line, and it does not match quoted keys (`"password": "..."`). It is a heuristic, not a replacement for a secret scanner.
+
+**Reviewed exceptions: `.engkit-secrets-baseline.json`.** For findings that are not secrets (fake values in tests, examples):
+
+```bash
+git add <files>
+engkit ai baseline add --reason "fake tokens used by the tests"
+```
+
+It checks the **staged** changes, shows each new finding masked, asks (default no; it needs a terminal and has no `--yes`) and appends one entry per finding:
+
+```json
+{
+  "version": 1,
+  "findings": [
+    { "fingerprint": "<SHA-256 of file, rule and value>", "file": "test/auth.test.ts", "rule": "GitHub token", "reason": "fake tokens used by the tests" }
+  ]
+}
+```
+
+- The value is never stored. An entry accepts only that value, under that rule, in that file; a renamed file or a changed value blocks again. For a private key the value includes the lines of the key.
+- An entry without a reason (or with unknown fields) is an error. Your `.env` values, your API key and findings in commit messages or names cannot be accepted.
+- **Review the file's changes in every pull request.** An entry lets that value be sent from then on, and anyone who can edit the file can add one. A fingerprint of a weak password can also be guessed offline: never accept a real secret, remove it and replace it.
+
+**Size.** Over `maxDiffChars` nothing is sent and nothing is cut: the largest files are listed. Split the commit or raise the limit.
+
+**Confirmations.** Before sending, the files, characters, approximate tokens (characters / 3, computed locally), model and destination host are shown, and the default answer is no. `--yes` skips only that question.
+
+The terminal requirement of the second questions (and of `baseline add`) keeps scripts and agents from confirming by accident. It is not a security boundary: a program that creates its own terminal can answer.
+
+- `ai commit` prints the message to stdout and, only if it is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), asks again: commit, edit in the git editor, or cancel (default). This needs a terminal. If the staged changes changed meanwhile, nothing is committed. Git hooks run as usual.
+- `ai pr` prints the title, a blank line and the description, with `@mentions` wrapped in backticks. `--create` needs a terminal, [`gh`](https://cli.github.com/) logged in, and the branch pushed to `origin` at your current commit; it checks this before sending anything, asks again (default no) and calls `gh pr create --head`, so nothing is ever pushed or forked. It expects `origin` to be the repository of the pull request (not a fork).
+
+**Approximate cost per call.** Calculated on 2026-11-30 from the [pricing page](https://platform.claude.com/docs/en/about-claude/pricing); check it for current prices. "Typical" is 5,000 input and 300 output tokens; "at the limits" is a full default request (about 33,000 input tokens) using every default output token. Retries and other content can change it.
+
+| Model | Price per million tokens (input / output) | Typical call | `commit` at the limits | `pr` at the limits |
+|---|---|---|---|---|
+| `claude-haiku-5-5` (prompts up to 100K tokens) | $0.10 / $0.50 | $0.0007 | $0.004 | $0.005 |
+| `claude-sonnet-5-5` (default) | $2 / $10 | $0.013 | $0.08 | $0.11 |
+| `claude-opus-5-5` | $4 / $20 | $0.026 | $0.15 | $0.21 |
+| `claude-fable-5-2` | $8 / $40 | $0.052 | $0.31 | $0.43 |
+
+Thinking tokens [count against `max_tokens`](https://platform.claude.com/docs/en/build-with-claude/thinking). For `claude-sonnet-5-5` and `claude-haiku-5-5` engkit turns thinking off. Other models keep their default: Opus 5.5 and Fable 5.2 always think, so the answer may be cut with the default limits; raise `maxOutputTokens` if so. A declined or cut answer is an error: no other model is tried.
+
+Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled or bad input, **130** cancelled.
 
 ### `engkit jira report <csv> [person]`
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.10.0] - 2026-11-30
+
+### Features
+
+- **ai:** add engkit ai commit and engkit ai pr, off by default (06d909b)
+- **ai:** add a reviewed secrets baseline, exclude key files and allow code references (9242b27)
+
+### Security
+
+- **ai:** files that usually hold secrets (`.env` variants, private keys, certificate stores, package registry settings and credentials files) are never sent, not even their names
+- **ai:** the diff is checked for secrets before it is sent, with no override flag; in code files an unquoted reference is not a "secret assignment", while quoted literals still block
+- **ai:** exceptions are accepted one by one in `.engkit-secrets-baseline.json` (a hash and a reason, never the value), at a terminal; review its changes in every pull request
+
 ## [v0.9.0] - 2026-11-27
 
 ### Features
