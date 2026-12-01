@@ -66,7 +66,7 @@ These may change in any release:
 
 Details:
 
-- **New `check` rules** arrive as warnings in a minor release and become errors only in a major one. `check --strict` treats warnings as errors, so **it can start failing after a minor upgrade**. Pin the version in CI if that is not acceptable.
+- **New `check` rules** arrive as warnings in a minor release and become errors only in a major one. `check --strict` treats warnings as errors, so **a new rule can make it fail after a minor upgrade**. This is intended and does not count as a breaking change. Pin the version in CI if that is not acceptable.
 - **JSON outputs** may gain fields in a minor release: ignore the ones you do not know.
 - **Fixing a bug** may change behaviour that someone relied on, such as accepting a file that should have been rejected. The changelog says so.
 - **Security fixes** may be stricter in a minor or patch release (a new detected secret, a command the guard now blocks, an input now refused). The changelog says so.

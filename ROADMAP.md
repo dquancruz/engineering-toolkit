@@ -88,3 +88,4 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 ## Future ideas
 
 - **Auditable exceptions for `engkit check`.** Today an accepted ADR cannot be corrected in place (a typo needs a superseding ADR) and there is no way to silence a rule. Idea: an `exceptions` list in `.engkit.json`, each entry with the ADR/line ID, the commit it applies to and a reason, reported by `check` as a **warning** so exceptions stay visible.
+- **Web end-to-end tests in the official Playwright image.** Run the browser tests of `web/` inside the official Playwright Docker image, which already has the browsers and their system packages, so CI no longer depends on the apt mirror.
