@@ -942,6 +942,10 @@ engkit mock routes.json --fail "GET /health=503" --cors http://localhost:5173
 
 **Responses.** The status is the lowest declared `2xx`. The body is the media type's `example`, else the first of its `examples`, else data from the schema (which uses nested `example`, `default`, `const` and `enum` when present). A request can ask for another response with `Prefer: code=404` or `Prefer: example=<name>`; a code the route does not declare gets a generic error body. `--fail` wins over `Prefer`, and `Prefer` over `--error-rate`.
 
+**Path values.** In generated data, a field of the body named like a path parameter takes the value of the request: with `/users/{id}`, `GET /users/1` answers `"id": 1`. It wins over the field's `example` and `default`, never over its `const` or `enum`. It applies to the fields of the body itself (also through `$ref`, `allOf`, `oneOf` and `anyOf`), not to nested objects or lists, and only when the field can hold the value (type, limits, `pattern` and the formats below; a field with a `pattern` ignores values over 256 characters). Otherwise the field is generated as usual. An `example` of the whole response, or of the whole object, and the bodies of a routes file are never changed.
+
+**Formats.** Strings with `format` `email`, `date`, `date-time`, `time`, `uuid`, `uri`, `url`, `hostname`, `ipv4`, `ipv6` or `byte` look like it, using reserved addresses and domains for the network ones. `minLength` and `maxLength` are applied to plain strings, `email`, `uri` and `url`, and a `date-time` drops its milliseconds to fit 20 characters; when a limit does not allow the format (a `date` of 4 characters), the format wins. The other formats keep their own length.
+
 **Determinism.** The same seed, method, route and path values give the same data, whatever the order of the requests. Dates start from a fixed day, not from the clock. Delays and random errors follow the order of arrival.
 
 **Routes file** (`{id}` marks a variable segment; `status` defaults to 200, `delayMs` overrides `--delay`):

@@ -18,6 +18,8 @@ export interface Wanted {
   example?: string;
   accept: string;
   random: Random;
+  /** Path values of the request. */
+  params?: Record<string, string>;
 }
 
 const JSON_TYPE = "application/json; charset=utf-8";
@@ -61,7 +63,7 @@ function mediaBody(spec: Spec, media: Record<string, unknown>, wanted: Wanted): 
     const found = valueOf(name);
     if (found) return found.value;
   }
-  return media["schema"] === undefined ? undefined : generate(spec.document, media["schema"], wanted.random);
+  return media["schema"] === undefined ? undefined : generate(spec.document, media["schema"], wanted.random, wanted.params);
 }
 
 function headersOf(spec: Spec, response: Record<string, unknown>, random: Random): Record<string, string> {

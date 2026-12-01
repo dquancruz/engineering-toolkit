@@ -165,6 +165,7 @@ export function createMockServer(spec: Spec, options: ServerOptions): MockServer
         ...(status !== undefined ? { status } : {}),
         ...(preferred.example !== undefined ? { example: preferred.example } : {}),
         accept: request.headers.accept ?? "",
+        params,
         // the same seed, method and path give the same data, whatever the order of the requests
         random: seededRandom(options.seed, route.method, route.template, JSON.stringify(params)),
       })
