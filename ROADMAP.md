@@ -26,8 +26,8 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 
 - [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes. **Pending, the owner's to confirm. Started 2026-12-01; ends 2026-12-29.** The change of 0.12.0 to the data `mock` generates does not restart the period.
 - [x] A written compatibility policy for command flags, exit codes, `.engkit.json`, frontmatter, the template manifest and the secrets baseline ([COMPATIBILITY.md](COMPATIBILITY.md)).
-- [ ] The whole test suite passing on Linux, Windows and macOS.
-- [ ] Installing from the packed `.tgz` and upgrading a 0.x project, both tested on a clean machine.
+- [x] The whole test suite passing on Linux, Windows and macOS (CI; the browser tests of the web app run on Linux only).
+- [x] Installing from the packed `.tgz` and upgrading a 0.x project, both tested on a clean machine (CI runners; projects made with 0.6.0 and 0.10.0).
 - [x] License: Apache-2.0, with the `LICENSE` and `NOTICE` files and the `author` field.
 
 ## Decisions
