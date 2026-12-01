@@ -1,6 +1,7 @@
 import YAML from "yaml";
 import { CATEGORIES, CONSTRAINT_FIELDS, CONSTRAINT_KINDS, REQUIREMENT_FIELDS, REQUIREMENT_STATUSES, formatRegisterId } from "./model.js";
 import { parseRegister } from "../docs/register.js";
+import { UsageError } from "../errors.js";
 
 export interface NewEntry {
   kind: "requirement" | "constraint";
@@ -9,7 +10,7 @@ export interface NewEntry {
   fields: Record<string, string>;
 }
 
-export class RequirementsError extends Error {}
+export class RequirementsError extends UsageError {}
 
 /** One line, and nothing that would open an HTML comment and hide the rest of the document. */
 export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim().replace(/<!--/g, "&lt;!--");

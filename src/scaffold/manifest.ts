@@ -5,6 +5,7 @@ import { parseExtras, parseProfiles, AGENT_CHOICES, type Profile } from "../comm
 import type { AgentChoice } from "../agent/install.js";
 import type { RebuildExtra } from "../commands/rebuild.js";
 import { isRecord, visible } from "../text.js";
+import { UsageError } from "../errors.js";
 
 export const MANIFEST = "engkit-template.yaml";
 export const FILES_DIR = "files";
@@ -12,7 +13,7 @@ export const FILES_DIR = "files";
 export const BUILTINS = ["dest", "date", "owner"] as const;
 
 /** A problem of the template or of the arguments (exit code 2). */
-export class ScaffoldError extends Error {}
+export class ScaffoldError extends UsageError {}
 
 export interface Variable {
   name: string;

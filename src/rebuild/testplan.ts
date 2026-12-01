@@ -5,8 +5,9 @@ import type { Lang } from "../i18n/index.js";
 import { listField, type LegacyItem } from "../legacy/load.js";
 import type { Slice } from "./load.js";
 import { isRecord, text } from "./model.js";
+import { UsageError } from "../errors.js";
 
-export class TestPlanError extends Error {}
+export class TestPlanError extends UsageError {}
 
 export interface PlanCase {
   id: string;

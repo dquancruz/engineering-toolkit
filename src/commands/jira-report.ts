@@ -50,7 +50,7 @@ function formatDate(value: string): { iso: string; readable: string } | { raw: s
   };
 }
 
-/** Runs the report. Returns the process exit code. */
+/** Runs the report. Exit code: 0 ok, 2 the CSV is missing, invalid or empty. */
 export function runJiraReport(
   csvPath: string,
   person: string | undefined,
@@ -66,7 +66,7 @@ export function runJiraReport(
 
   if (!fs.existsSync(csvPath)) {
     console.error(`\n❌  File not found: ${csvPath}\n`);
-    return 1;
+    return 2;
   }
 
   console.log("\n" + "━".repeat(50));
@@ -89,12 +89,12 @@ export function runJiraReport(
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error(`\n❌  Failed to parse CSV: ${message}\n`);
-    return 1;
+    return 2;
   }
 
   if (records.length === 0) {
     console.error("\n❌  The CSV is empty or has no data rows.\n");
-    return 1;
+    return 2;
   }
 
   const headers = Object.keys(records[0]!);

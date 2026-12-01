@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DOC_KEYS, type DocKey } from "./docs/files.js";
 import { isLang, DEFAULT_LANG, type Lang } from "./i18n/index.js";
+import { UsageError } from "./errors.js";
 
 export const CONFIG_FILE = ".engkit.json";
 
@@ -106,21 +107,21 @@ function readRaw(cwd: string, name: string = CONFIG_FILE): Record<string, unknow
     data = JSON.parse(readFileSync(file, "utf-8"));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    throw new Error(`Invalid ${name}: ${message}`);
+    throw new UsageError(`Invalid ${name}: ${message}`);
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    throw new Error(`Invalid ${name}: expected a JSON object`);
+    throw new UsageError(`Invalid ${name}: expected a JSON object`);
   }
   return data as Record<string, unknown>;
 }
 
 export function validatePath(key: string, value: unknown, prefix = "paths."): string {
   if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(`Invalid ${CONFIG_FILE}: "${prefix}${key}" must be a non-empty string`);
+    throw new UsageError(`Invalid ${CONFIG_FILE}: "${prefix}${key}" must be a non-empty string`);
   }
   const normalized = path.posix.normalize(value);
   if (path.posix.isAbsolute(normalized) || normalized === ".." || normalized.startsWith("../") || value.includes("\\")) {
-    throw new Error(
+    throw new UsageError(
       `Invalid ${CONFIG_FILE}: "${prefix}${key}" must be a relative path inside the project, with "/" separators`
     );
   }
@@ -131,7 +132,7 @@ const BRANCH_TYPE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 function validateBranch(value: unknown): Partial<BranchConfig> {
   const fail = (message: string): never => {
-    throw new Error(`Invalid ${CONFIG_FILE}: ${message}`);
+    throw new UsageError(`Invalid ${CONFIG_FILE}: ${message}`);
   };
   if (typeof value !== "object" || value === null || Array.isArray(value)) fail('"branch" must be an object');
   const raw = value as Record<string, unknown>;
@@ -177,17 +178,17 @@ export function branchConfig(config: EngkitConfig): BranchConfig {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function validateLegacy(value: unknown): LegacyPaths {
-  if (!isObject(value)) throw new Error(`Invalid ${CONFIG_FILE}: "legacy" must be an object`);
+  if (!isObject(value)) throw new UsageError(`Invalid ${CONFIG_FILE}: "legacy" must be an object`);
   return Object.fromEntries(LEGACY_KEYS.map((key) => [key, validatePath(key, value[key], "legacy.")])) as LegacyPaths;
 }
 
 function validateRequirements(value: unknown): { doc: string } {
-  if (!isObject(value)) throw new Error(`Invalid ${CONFIG_FILE}: "requirements" must be an object`);
+  if (!isObject(value)) throw new UsageError(`Invalid ${CONFIG_FILE}: "requirements" must be an object`);
   return { doc: validatePath("doc", value["doc"], "requirements.") };
 }
 
 function validateRebuild(value: unknown): RebuildPaths {
-  if (!isObject(value)) throw new Error(`Invalid ${CONFIG_FILE}: "rebuild" must be an object`);
+  if (!isObject(value)) throw new UsageError(`Invalid ${CONFIG_FILE}: "rebuild" must be an object`);
   const read = (key: string) => validatePath(key, value[key], "rebuild.");
   return {
     plan: read("plan"),
@@ -200,7 +201,7 @@ function validateRebuild(value: unknown): RebuildPaths {
 
 function validateAi(value: unknown): AiConfig {
   const fail = (message: string): never => {
-    throw new Error(`Invalid ${CONFIG_FILE}: ${message}`);
+    throw new UsageError(`Invalid ${CONFIG_FILE}: ${message}`);
   };
   if (!isObject(value)) fail('"ai" must be an object');
   const raw = value as Record<string, unknown>;
@@ -240,7 +241,7 @@ function validateAi(value: unknown): AiConfig {
 function validateScaffold(value: unknown): { templatesDir: string } {
   const dir = isObject(value) && Object.keys(value).every((k) => k === "templatesDir") ? value["templatesDir"] : undefined;
   if (typeof dir !== "string" || dir.trim() === "") {
-    throw new Error(`Invalid ${CONFIG_FILE}: "scaffold" must be an object with "templatesDir", a folder path`);
+    throw new UsageError(`Invalid ${CONFIG_FILE}: "scaffold" must be an object with "templatesDir", a folder path`);
   }
   return { templatesDir: dir };
 }
@@ -248,12 +249,12 @@ function validateScaffold(value: unknown): { templatesDir: string } {
 /** The path of the sources register from `sources.doc` (shared) or `legacy.sources` (0.6.0). */
 function readSources(data: Record<string, unknown>): string | null {
   const shared = data["sources"];
-  if (shared !== undefined && !isObject(shared)) throw new Error(`Invalid ${CONFIG_FILE}: "sources" must be an object with "doc"`);
+  if (shared !== undefined && !isObject(shared)) throw new UsageError(`Invalid ${CONFIG_FILE}: "sources" must be an object with "doc"`);
   const current = shared === undefined ? null : validatePath("doc", (shared as Record<string, unknown>)["doc"], "sources.");
   const old = isObject(data["legacy"]) ? data["legacy"]["sources"] : undefined;
   const previous = old === undefined ? null : validatePath("sources", old, "legacy.");
   if (current !== null && previous !== null && current !== previous) {
-    throw new Error(`Invalid ${CONFIG_FILE}: "sources.doc" (${current}) and "legacy.sources" (${previous}) differ; keep "sources.doc"`);
+    throw new UsageError(`Invalid ${CONFIG_FILE}: "sources.doc" (${current}) and "legacy.sources" (${previous}) differ; keep "sources.doc"`);
   }
   return current ?? previous;
 }
@@ -277,7 +278,7 @@ export function migrateSourcesConfig(cwd: string, dryRun = false): string | null
 
 function validateRoots(value: unknown, file: string): Record<string, EvidenceRootConfig> {
   const fail = (message: string): never => {
-    throw new Error(`Invalid ${file}: ${message}`);
+    throw new UsageError(`Invalid ${file}: ${message}`);
   };
   if (!isObject(value)) fail('"evidenceRoots" must be an object');
   const out: Record<string, EvidenceRootConfig> = {};
@@ -304,7 +305,7 @@ export function evidenceRoots(cwd: string): Record<string, EvidenceRootConfig> {
   const raw = readRaw(cwd, LOCAL_CONFIG_FILE)["evidenceRoots"];
   const local = raw === undefined ? {} : validateRoots(raw, LOCAL_CONFIG_FILE);
   for (const name of Object.keys(local)) {
-    if (!declared[name]) throw new Error(`Invalid ${LOCAL_CONFIG_FILE}: evidence root "${name}" is not declared in ${CONFIG_FILE}`);
+    if (!declared[name]) throw new UsageError(`Invalid ${LOCAL_CONFIG_FILE}: evidence root "${name}" is not declared in ${CONFIG_FILE}`);
   }
   return { ...declared, ...local };
 }
@@ -317,7 +318,7 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
   const lang = data["lang"];
   if (lang !== undefined) {
     if (!isLang(lang)) {
-      throw new Error(`Invalid ${CONFIG_FILE}: "lang" must be "es" or "en"`);
+      throw new UsageError(`Invalid ${CONFIG_FILE}: "lang" must be "es" or "en"`);
     }
     config.lang = lang;
   }
@@ -325,7 +326,7 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
   const paths = data["paths"];
   if (paths !== undefined) {
     if (typeof paths !== "object" || paths === null || Array.isArray(paths)) {
-      throw new Error(`Invalid ${CONFIG_FILE}: "paths" must be an object`);
+      throw new UsageError(`Invalid ${CONFIG_FILE}: "paths" must be an object`);
     }
     const out: Partial<Record<DocKey, string>> = {};
     for (const key of DOC_KEYS) {
@@ -345,7 +346,7 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
       protectedBranches.length === 0 ||
       !protectedBranches.every((b) => typeof b === "string" && b.trim() !== "" && !/\s/.test(b))
     ) {
-      throw new Error(`Invalid ${CONFIG_FILE}: "protectedBranches" must be a non-empty list of branch names or patterns (e.g. "release/*")`);
+      throw new UsageError(`Invalid ${CONFIG_FILE}: "protectedBranches" must be a non-empty list of branch names or patterns (e.g. "release/*")`);
     }
     config.protectedBranches = protectedBranches as string[];
   }
@@ -357,14 +358,14 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
   const sources = readSources(data);
   if (sources !== null) config.sources = { doc: sources };
   if (config.legacy && !config.sources) {
-    throw new Error(`Invalid ${CONFIG_FILE}: "legacy" needs the sources register: add "sources": { "doc": "..." } to the file`);
+    throw new UsageError(`Invalid ${CONFIG_FILE}: "legacy" needs the sources register: add "sources": { "doc": "..." } to the file`);
   }
   if (data["evidenceRoots"] !== undefined) config.evidenceRoots = validateRoots(data["evidenceRoots"], CONFIG_FILE);
   if (data["requirements"] !== undefined) config.requirements = validateRequirements(data["requirements"]);
   if (data["rebuild"] !== undefined) {
     config.rebuild = validateRebuild(data["rebuild"]);
     if (!config.legacy || !config.requirements) {
-      throw new Error(`Invalid ${CONFIG_FILE}: "rebuild" needs the "legacy" and "requirements" sections (run "engkit init --profile rebuild")`);
+      throw new UsageError(`Invalid ${CONFIG_FILE}: "rebuild" needs the "legacy" and "requirements" sections (run "engkit init --profile rebuild")`);
     }
   }
   return config;
@@ -386,7 +387,7 @@ export function updateConfigFile(
 export function docPath(config: EngkitConfig, key: DocKey): string {
   const value = config.paths?.[key];
   if (!value) {
-    throw new Error(`${CONFIG_FILE} has no "paths.${key}". Run "engkit init" first.`);
+    throw new UsageError(`${CONFIG_FILE} has no "paths.${key}". Run "engkit init" first.`);
   }
   return value;
 }
@@ -394,7 +395,7 @@ export function docPath(config: EngkitConfig, key: DocKey): string {
 /** Precedence: `--lang` flag, then `.engkit.json`, then the default (es). */
 export function resolveLang(flag: string | undefined, config: EngkitConfig): Lang {
   if (flag !== undefined) {
-    if (!isLang(flag)) throw new Error(`Invalid --lang "${flag}". Use "es" or "en".`);
+    if (!isLang(flag)) throw new UsageError(`Invalid --lang "${flag}". Use "es" or "en".`);
     return flag;
   }
   return config.lang ?? DEFAULT_LANG;

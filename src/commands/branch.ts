@@ -2,6 +2,7 @@ import { DEFAULT_PROTECTED_BRANCHES, branchConfig, loadConfig, type BranchConfig
 import { slugify } from "../docs/adr.js";
 import { matchesBranch } from "../git/branches.js";
 import { isCommit, isRepository, runGit } from "../git/exec.js";
+import { UsageError } from "../errors.js";
 
 export interface BranchOptions {
   type?: string;
@@ -14,7 +15,7 @@ export interface BranchOptions {
 }
 
 /** Bad input (exit 2). */
-export class BranchInputError extends Error {}
+export class BranchInputError extends UsageError {}
 
 /**
  * `<type>/<TICKET>-<slug>`, or `<type>/<slug>` without a ticket. The first word is the ticket when it matches

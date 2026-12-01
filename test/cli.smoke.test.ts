@@ -46,7 +46,7 @@ describe("engkit CLI smoke", () => {
     const dir = tmpDir();
     fs.writeFileSync(path.join(dir, ".engkit.json"), JSON.stringify({ lang: "xx" }));
     const r = run(["jira", "report", "x.csv"], dir);
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(2);
     expect(r.stderr).toContain(".engkit.json");
   });
 
@@ -158,14 +158,14 @@ describe("engkit agent profile (CLI)", { timeout: 60_000 }, () => {
 
   it("rejects an unknown profile", () => {
     const r = run(["init", "--profile", "base,nope"], tmpDir());
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(2);
     expect(r.stderr).toContain('Invalid profile "nope"');
   });
 
-  it("init --profile agent: no terminal and no --yes writes no settings (exit 1); --yes writes; test-guards passes", () => {
+  it("init --profile agent: no terminal and no --yes writes no settings (exit 2); --yes writes; test-guards passes", () => {
     const dir = tmpDir();
     const no = run(["--lang", "en", "init", "--profile", "agent"], dir);
-    expect(no.status).toBe(1);
+    expect(no.status).toBe(2);
     expect(fs.existsSync(path.join(dir, ".claude/settings.json"))).toBe(false);
     expect(no.stdout).toContain("Run again with --yes");
 

@@ -250,7 +250,7 @@ describe("unavailable evidence roots", () => {
 
   it("evidence commands say so and change nothing", () => {
     const before = read(f.dir, rule);
-    expect(evidence(f.dir, "add", ["RN-0001", REF]).code).toBe(1);
+    expect(evidence(f.dir, "add", ["RN-0001", REF]).code).toBe(2);
     expect(evidence(f.dir, "update", [], ["RN-0001"]).code).toBe(1);
     expect(read(f.dir, rule)).toBe(before);
   });

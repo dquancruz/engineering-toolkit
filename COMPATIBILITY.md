@@ -37,24 +37,39 @@ These may change in any release:
 
 ## Exit codes
 
-`0` means success. The other values differ a little between commands; they are kept as they are.
+The same five values in every command:
+
+| Code | Meaning |
+|---|---|
+| `0` | Done, or nothing to do |
+| `1` | It ran and the result is negative: findings, a failed validation, something blocked or refused, or git, `gh`, the API or a command of a template failed |
+| `2` | It could not run: wrong usage, input or configuration, or a missing requirement (an initialized project, a profile, a repository, a terminal, an opt-in) |
+| `70` | Internal error: a bug in engkit (`EX_SOFTWARE` of sysexits) |
+| `130` | Cancelled with Ctrl+C at a question. `mock` is stopped with Ctrl+C and ends with `0` |
+
+Every command ends with `2` for an unknown command or option, a missing argument or subcommand, an invalid `--lang` or `.engkit.json`, and a file the system cannot read or write; and with `70` for an unexpected error. `--help` and `--version` end with `0`. Answering "no" to a question ends with `0` when the command already delivered something, and with `1` when it did nothing.
 
 | Command | 1 | 2 | 130 |
 |---|---|---|---|
-| Any command | Unknown command or option, missing argument, invalid `--lang` or `.engkit.json`, unexpected error | | |
-| `init`, `new`, `adr accept`, `index`, `jira` | Bad input or failed | | |
+| `init` | | Invalid `--profile`, `--with` or `settings.json`; no terminal to confirm | Cancelled |
+| `new` | `--supersedes` names an ADR that is not accepted | Invalid input or missing profile | |
+| `adr accept` | The ADR is not proposed or has no owner | Invalid or unknown ID | |
+| `index` | | Project not initialized | |
 | `check` | Errors found | The project cannot be checked | |
 | `agent test-guards` | A check failed | Guards not installed | |
-| `evidence` | Needs review, or failed | Bad input | |
+| `evidence add` | The recorded content differs | Bad input, no legacy profile or root not available | |
+| `evidence update` | Something needs review, including a root that is not available | Bad input or no legacy profile | |
 | `data hash`, `testplan` | | Bad input, or the project cannot be read | |
-| `requirements` | Possible secret | Bad input or no terminal | Cancelled |
-| `prompt` | Blocked | Bad input or no terminal | Cancelled |
-| `branch` | Refused or git failed | Bad input | |
-| `changelog` | The release is already in the file | Bad input or shallow clone | |
-| `env` | Missing variables | A file could not be read, or nothing to do | |
-| `ai` | Blocked or failed | Not enabled or bad input | Cancelled |
+| `requirements` | Possible secret | Bad input, missing profile or no terminal | Cancelled |
+| `prompt` | Blocked, or warnings with `--strict` | Bad input or no terminal | Cancelled |
+| `branch` | Refused or git failed | Bad input or no repository | |
+| `changelog` | The release is already in the file | Bad input, no repository or shallow clone | |
+| `env example` | | It could not be done | |
+| `env check` | Missing variables | A file could not be read, or nothing to compare | |
+| `ai` | Blocked, refused or failed | Not enabled, bad input or missing requirement | Cancelled |
 | `mock` | | Could not start | |
-| `scaffold` | Something exists or a command failed | Bad input | Cancelled |
+| `scaffold` | Something exists, or `init` or a command failed | Bad input | Cancelled |
+| `jira report`, `jira oncall` | | The file is missing, invalid or empty | |
 
 ## What each release may change
 

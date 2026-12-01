@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
 import { ANSWER_KEYS, isListElement, isPresetId, normalizeAnswers, type ElementId, type PromptAnswers } from "./model.js";
+import { UsageError } from "../errors.js";
 
-export class AnswersError extends Error {}
+export class AnswersError extends UsageError {}
 
 const asList = (key: string, value: unknown): string[] => {
   if (typeof value === "string") return [value];

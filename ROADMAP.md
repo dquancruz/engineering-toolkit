@@ -24,13 +24,15 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 
 Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of these are met:
 
-- [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes. **Pending, the owner's to confirm. Started 2026-12-01; ends 2026-12-29.** The change of 0.12.0 to the data `mock` generates does not restart the period.
+- [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes. **Pending, the owner's to confirm. Started 2026-12-01; ends 2026-12-29.** The change of 0.12.0 to the data `mock` generates does not restart the period, and neither does its change to the exit codes: both go in before 0.12.0 is published (confirmed by the owner for the exit codes on 2026-12-01).
 - [x] A written compatibility policy for command flags, exit codes, `.engkit.json`, frontmatter, the template manifest and the secrets baseline ([COMPATIBILITY.md](COMPATIBILITY.md)).
 - [x] The whole test suite passing on Linux, Windows and macOS (CI; the browser tests of the web app run on Linux only).
 - [x] Installing from the packed `.tgz` and upgrading a 0.x project, both tested on a clean machine (CI runners; projects made with 0.6.0 and 0.10.0).
 - [x] License: Apache-2.0, with the `LICENSE` and `NOTICE` files and the `author` field.
 
 ## Decisions
+
+- Exit codes mean the same in every command (since 0.12.0): `0` done or nothing to do, `1` a negative result, `2` it could not run because of usage, input, configuration or a missing requirement, `70` a bug in engkit, `130` cancelled with Ctrl+C (`mock` stops with `0`). An unexpected error never prints its message or any path of the user: it says where to report it.
 
 - `engkit mock` listens on 127.0.0.1 by default, refuses other `Host` names there, has CORS off, and never connects anywhere: only local `$ref`. Its log has route templates, never headers, bodies or values.
 - The mock server, router and data generator are plain Node; `ajv` is used only for `--validate`, because a partial validator could accept invalid requests silently. `format` is not validated.
@@ -39,7 +41,7 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - No remote templates: they are cloned and reviewed by hand (arbitrary code through commands and files, mutable references, git transports and submodules, symlinks and credentials are the risks avoided).
 - The version after Phase 11 is 0.11.0 and after Phase 12 it is 0.12.0; 1.0.0 waits for "Road to 1.0".
 - Apache-2.0. `elkjs` (EPL-2.0 or GPL-3.0), which `mermaid` installs, is not distributed: the build replaces it with a stub and a test checks it (see `web/README.md`).
-- From 1.0 the public interface and the rules for changing it are in `COMPATIBILITY.md`; the exit codes stay as each command has them.
+- From 1.0 the public interface and the rules for changing it are in `COMPATIBILITY.md`.
 - CI runs the whole CLI suite and the web unit and build tests on Linux, Windows and macOS; the browser tests run on Linux only.
 - `mock` gives a path value only to the fields of the body itself that can hold it; examples of a whole response or object, `const` and `enum` are not replaced.
 

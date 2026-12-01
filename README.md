@@ -145,6 +145,18 @@ gh release view "v$V"                                             #    includes 
 git push origin ":refs/tags/v$V" && git tag -d "v$V"
 ```
 
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Done, or nothing to do |
+| `1` | Negative result: findings, a failed validation, something blocked, refused or failed |
+| `2` | It could not run: wrong usage, input or configuration, or a missing requirement |
+| `70` | Internal error: a bug in engkit. It says where to [report it](https://github.com/dquancruz/engineering-toolkit/issues), without printing the error message or your paths |
+| `130` | Cancelled with Ctrl+C at a question (`mock` ends with `0`) |
+
+The cases of each command are in [COMPATIBILITY.md](COMPATIBILITY.md#exit-codes).
+
 ### Global options
 
 | Option | Description |
@@ -244,7 +256,7 @@ The patterns `.env*` live only in the hook because a deny rule on `.env.*` would
 
 `*` is a wildcard. A custom list replaces the default one.
 
-**Merging `.claude/settings.json`.** The file is read as JSON (if it is not valid JSON, for example because of comments, nothing is changed). `permissions.deny` and `permissions.ask` get the missing rules appended; `allow` and every other key are kept, as are the indentation and line endings. The hook group is identified by `engkit-guard.mjs`: it is added or updated in place, so running `init` again is safe. Then the **diff is printed** and you are asked to confirm (default: no). Without a terminal nothing is written unless you pass `--yes` (exit code 1). `--dry-run` prints what would be created and the diff, and writes nothing. The write is atomic. It warns if `permissions.defaultMode` is `bypassPermissions`. It does not touch `settings.local.json`.
+**Merging `.claude/settings.json`.** The file is read as JSON (if it is not valid JSON, for example because of comments, nothing is changed). `permissions.deny` and `permissions.ask` get the missing rules appended; `allow` and every other key are kept, as are the indentation and line endings. The hook group is identified by `engkit-guard.mjs`: it is added or updated in place, so running `init` again is safe. Then the **diff is printed** and you are asked to confirm (default: no). Without a terminal nothing is written unless you pass `--yes` (exit code 2). `--dry-run` prints what would be created and the diff, and writes nothing. The write is atomic. It warns if `permissions.defaultMode` is `bypassPermissions`. It does not touch `settings.local.json`.
 
 **Upgrading from 0.4.0:** run `engkit init --profile agent --update-guard` to add the ask rules and the new guard; until then `test-guards` fails.
 
@@ -294,9 +306,13 @@ Creates the next ADR, e.g. `docs/adr/0007-title-in-kebab-case.md`, with `status:
 
 `--supersedes <ID>` (e.g. `ADR-0003`) creates the new ADR with `supersedes: ADR-0003` and marks the old one `status: superseded` with `superseded_by: <new ADR>`. Nothing else in the old ADR changes (not even its `date`). Only an `accepted` ADR can be superseded; nothing is written if it is not.
 
+Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` invalid input or project not initialized.
+
 ### `engkit new pendiente [title]` (alias `new pending`)
 
 Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. Options: `--type review|question` (default `question`), `--owner "<name>"`.
+
+Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 
 ### `engkit adr accept <ID>`
 
@@ -304,13 +320,17 @@ Moves an ADR from `proposed` to `accepted` and sets its `date` to today. `<ID>` 
 
 After the acceptance is **committed**, the ADR is immutable: `engkit check` allows only `status: accepted` → `superseded` and adding `superseded_by` (use `engkit new adr ... --supersedes`). Any other change is an error.
 
+Exit code: `0` ok, `1` not `proposed` or without owner, `2` invalid or unknown ID.
+
 ### `engkit index`
 
 With the legacy profile it also regenerates the [rule index](#rule-index). Regenerates the ADR index (number, title, status, date, supersedes / superseded by). It is a generated file and says so in its header: do not edit it. `new adr` and `adr accept` run it for you; `check` warns (`index-stale`) when it is out of date.
 
+Exit code: `0` ok, `2` project not initialized.
+
 ### `engkit check [--json] [--strict] [--allow-unavailable-evidence]`
 
-Verifies the project documents. Output is one line per finding, `file:line  severity  [rule]  message`, and exits **0** without errors, **1** with errors and **2** when the project cannot be checked (no `.engkit.json`: run `engkit init`). `--json` prints `{ ok, errors[], warnings[], summary }`. `--strict` turns warnings into errors.
+Verifies the project documents. Output is one line per finding, `file:line  severity  [rule]  message`, and exits **0** without errors, **1** with errors and **2** when the project cannot be checked (not initialized: run `engkit init`; or an invalid `.engkit.json`). `--json` prints `{ ok, errors[], warnings[], summary }`. `--strict` turns warnings into errors.
 
 | Rule | Severity | What it verifies |
 |---|---|---|
@@ -454,7 +474,9 @@ The hash is 12 hex characters of SHA-256 over the bytes of the lines without lea
 
 With `--strict` warnings become errors, including `evidence-unavailable`. In a CI that does not have the old code, say so explicitly with `engkit check --strict --allow-unavailable-evidence`: that one warning stays a warning and the report still says how many references were not verified.
 
-`engkit evidence update [IDs...]` rewrites the line numbers of references that **moved**. Content that **changed** is recorded again only for the items named in `--accept <ID>`: read the rule against the new code first. Exit code: `0` up to date, `1` something needs review, `2` bad input.
+`engkit evidence update [IDs...]` rewrites the line numbers of references that **moved**. Content that **changed** is recorded again only for the items named in `--accept <ID>`: read the rule against the new code first. Exit code: `0` up to date, `1` something needs review (also a root that is not available), `2` bad input or no legacy profile.
+
+`engkit evidence add` ends with `0` recorded or unchanged, `1` the lines differ from the recorded ones, `2` bad input, no legacy profile or root not available.
 
 A reference cannot leave its root (`..`, absolute paths and symlinks pointing outside are rejected) and `.env` files cannot be cited. `engkit` reads the cited files to hash them and never prints or stores their content. Note that a `.engkit.json` can point a root anywhere on your disk, so review changes to `evidenceRoots` as you would review code.
 
@@ -794,7 +816,7 @@ Settings in `.engkit.json`, all optional (these are the defaults):
 
 `ticketPattern` must match the whole ID and is case-sensitive: with the default, `abc-123` is part of the description. With `"requireTicket": true` a branch without a ticket is refused. The description is lower-cased, loses its accents and is cut at 60 characters. If a custom `types` list lacks `feature`, its first entry is the default.
 
-It **refuses** to create a branch whose name matches `protectedBranches` (compared ignoring case, also with `--dry-run`) or that already exists. Exit code: **0** ok, **1** refused or git failed, **2** bad input.
+It **refuses** to create a branch whose name matches `protectedBranches` (compared ignoring case, also with `--dry-run`) or that already exists. Exit code: **0** ok, **1** refused or git failed, **2** bad input or no repository.
 
 ### `engkit changelog <from> <to>`
 
@@ -816,7 +838,7 @@ engkit changelog v1.0.0 --from-start       # first release: everything up to v1.
 
 Sections: breaking changes (`type!:` or a `BREAKING CHANGE:` footer, whatever the type), features, fixes, performance and **other**, which holds every message that does not follow the convention or has an unknown type, so nothing is dropped silently. Merge commits are skipped, and the number of commits left out by type is reported on stderr. The section date is the date of the `<to>` commit, so the same history gives the same text. New sections go above the previous releases and no other line changes. Headings follow `--lang`. `@name` is wrapped in backticks and `<` is escaped, so publishing the text notifies nobody.
 
-Exit code: **0** ok, **1** the release is already in the file, **2** bad input or shallow clone.
+Exit code: **0** ok, **1** the release is already in the file, **2** bad input, no repository or shallow clone.
 
 ### `engkit env example` and `engkit env check [files...]`
 
@@ -921,7 +943,7 @@ The terminal requirement of the second questions (and of `baseline add`) keeps s
 
 Thinking tokens [count against `max_tokens`](https://platform.claude.com/docs/en/build-with-claude/thinking). For `claude-sonnet-5-5` and `claude-haiku-5-5` engkit turns thinking off. Other models keep their default: Opus 5.5 and Fable 5.2 always think, so the answer may be cut with the default limits; raise `maxOutputTokens` if so. A declined or cut answer is an error: no other model is tried.
 
-Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled or bad input, **130** cancelled.
+Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled, bad input or missing requirement, **130** cancelled.
 
 ### `engkit mock <openapi.yaml|json>`
 
@@ -1048,7 +1070,7 @@ engkit scaffold node-api /tmp/try --dry-run --no-run
 
 Read the commands and every file that can run code later (`--dry-run` without `--no-run` marks them): `package.json` scripts, `.claude/`, git hooks, CI workflows, editor settings, shell scripts. After a `git pull`, review the changes again.
 
-Exit code: `0` ok, `1` something exists or a command failed, `2` bad input, `130` cancelled.
+Exit code: `0` ok, `1` something exists, or `init` or a command failed, `2` bad input, `130` cancelled.
 
 ### `engkit jira report <csv> [person]`
 
@@ -1102,6 +1124,8 @@ Report structure:
 }
 ```
 
+Exit code: `0` ok (also when the person has no defects), `2` the CSV is missing, invalid or empty.
+
 ### `engkit jira oncall <report> [name] [sprint]`
 
 Turns a report JSON from `engkit jira report` into a Markdown oncall ticket, ordered by priority (Blocker, Highest, High, Medium, Low). Prints the ticket and saves it.
@@ -1116,6 +1140,8 @@ engkit jira oncall reports/report_Jira_2026-05-13T19-06-42.json "Daniel Quan" "S
 | `--out <dir>` | Directory for the ticket. Default: `tickets/`, relative to the current directory |
 
 Defaults: name `Oncall Engineer`, sprint `Current Sprint`. Output file: `oncall_<name>_<timestamp>.md`.
+
+Exit code: `0` ok (also when the report has no defects), `2` the report is missing or invalid.
 
 **Workflow:** Jira CSV → `engkit jira report` (JSON) → `engkit jira oncall` (ticket)
 

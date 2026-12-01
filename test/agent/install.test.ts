@@ -62,10 +62,10 @@ describe("agent profile install", () => {
     expect(result.skipped).toContain(".claude/agents/reviewer.md");
   });
 
-  it("without a terminal and without --yes it shows the diff, does not write settings and exits 1", async () => {
+  it("without a terminal and without --yes it shows the diff, does not write settings and exits 2", async () => {
     dir = tmpDir();
     const { result, out } = await install(dir);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(2);
     expect(exists(dir, ".claude/settings.json")).toBe(false);
     expect(out).toContain("+++ .claude/settings.json (proposed)");
     expect(out).toContain("Run again with --yes");
@@ -117,7 +117,7 @@ describe("agent profile install", () => {
     fs.mkdirSync(path.join(dir, ".claude"));
     fs.writeFileSync(path.join(dir, ".claude/settings.json"), "{ // comment\n}");
     const { result, out } = await install(dir, { yes: true });
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(2);
     expect(out).toContain("is not valid JSON");
     expect(read(dir, ".claude/settings.json")).toBe("{ // comment\n}");
   });

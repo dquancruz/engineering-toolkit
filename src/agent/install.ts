@@ -27,8 +27,8 @@ export interface AgentInstallOptions {
 }
 
 export interface AgentInstallResult {
-  /** 0 ok, 1 something that needed confirmation was not written. */
-  code: 0 | 1;
+  /** 0 ok, 2 settings that cannot be read, or something that needed a confirmation and there was no terminal. */
+  code: 0 | 2;
   created: string[];
   skipped: string[];
   updated: string[];
@@ -133,7 +133,7 @@ export async function installAgentProfile(lang: Lang, options: AgentInstallOptio
         out(`updated  ${GUARD_FILE}`);
       } else {
         out(dryRun ? `dry-run: ${GUARD_FILE} not written` : `not written  ${GUARD_FILE}${answer === null ? " (no terminal: use --yes)" : ""}`);
-        if (answer === null) result.code = 1;
+        if (answer === null) result.code = 2;
       }
     }
   }
@@ -147,7 +147,7 @@ export async function installAgentProfile(lang: Lang, options: AgentInstallOptio
   } catch (e) {
     if (e instanceof SettingsError) {
       out(`error: ${e.message}`);
-      result.code = 1;
+      result.code = 2;
       return result;
     }
     throw e;
@@ -172,7 +172,7 @@ export async function installAgentProfile(lang: Lang, options: AgentInstallOptio
         out(`${current === null ? "created" : "updated"}  ${SETTINGS_FILE}`);
       } else if (answer === null) {
         out(`not written  ${SETTINGS_FILE}: no terminal to confirm. Run again with --yes to apply the diff above.`);
-        result.code = 1;
+        result.code = 2;
       } else {
         out(`not written  ${SETTINGS_FILE}: declined.`);
       }

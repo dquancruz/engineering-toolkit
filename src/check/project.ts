@@ -7,8 +7,9 @@ import { DOC_KEYS } from "../docs/files.js";
 import { loadLegacy, type Legacy } from "../legacy/load.js";
 import { loadRebuild, type Rebuild } from "../rebuild/load.js";
 import { loadSources, type SourcesRegister } from "../sources/register.js";
+import { UsageError } from "../errors.js";
 
-export class CheckSetupError extends Error {}
+export class CheckSetupError extends UsageError {}
 
 /** Documents with a visible date ("status documents"), besides the ADRs. */
 export const STATUS_DOC_KEYS = ["claude", "agents", "glossary", "pending", "design"] as const;

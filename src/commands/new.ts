@@ -9,6 +9,7 @@ import { readTemplate, type Lang } from "../i18n/index.js";
 import { render } from "../docs/render.js";
 import { resolveAdr } from "./adr.js";
 import { runIndex } from "./index-cmd.js";
+import { NegativeError, UsageError } from "../errors.js";
 
 const OWNER_NOTE = 'note: no owner found (git config user.name is empty); owner is "TODO". Use --owner "<name>".';
 
@@ -32,12 +33,12 @@ export function runNewAdr(title: string, lang: Lang, options: NewAdrOptions = {}
 
   const cleanTitle = title.trim();
   const slug = slugify(cleanTitle);
-  if (slug === "") throw new Error("The ADR title must contain letters or numbers.");
+  if (slug === "") throw new UsageError("The ADR title must contain letters or numbers.");
 
   // Validate the ADR to supersede before writing anything.
   const old = options.supersedes !== undefined ? resolveAdr(cwd, options.supersedes) : null;
   if (old && old.status !== "accepted") {
-    throw new Error(
+    throw new NegativeError(
       `${old.id} is "${old.status}"; only an "accepted" ADR can be superseded (a "proposed" one can be edited directly).`
     );
   }
@@ -57,7 +58,7 @@ export function runNewAdr(title: string, lang: Lang, options: NewAdrOptions = {}
     text = render(readTemplate(lang, "adr.md"), vars);
   }
   if (!parseFrontmatter(text)) {
-    throw new Error(`${templateFile} has no valid frontmatter; fix it or delete it to use the built-in template.`);
+    throw new UsageError(`${templateFile} has no valid frontmatter; fix it or delete it to use the built-in template.`);
   }
 
   text = setFrontmatterField(text, "id", id);
@@ -103,7 +104,7 @@ export function runNewPending(title: string | undefined, lang: Lang, options: Ne
   const config = loadConfig(cwd);
   const file = docPath(config, "pending");
   const abs = path.join(cwd, file);
-  if (!fs.existsSync(abs)) throw new Error(`${file} does not exist. Run "engkit init" first.`);
+  if (!fs.existsSync(abs)) throw new UsageError(`${file} does not exist. Run "engkit init" first.`);
 
   const date = options.today ?? todayISO();
   const owner = resolveOwner(options.owner, cwd);

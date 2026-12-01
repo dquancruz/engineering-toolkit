@@ -61,7 +61,21 @@ function readableDate(entry: DateEntry | { raw: string } | null): string {
   return "—";
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The parts of a report the ticket reads: without them the file is invalid input. */
+function isReport(value: unknown): value is Report {
+  if (!isObject(value) || !Array.isArray(value["defects"])) return false;
+  const text = (v: unknown) => v === undefined || v === null || typeof v === "string";
+  const date = (v: unknown) => v === undefined || v === null || isObject(v);
+  if (!value["defects"].every((d) => isObject(d) && text(d["priority"]) && text(d["summary"]) && date(d["last_updated"]))) return false;
+  if (value["defects"].length === 0) return true;
+  const summary = value["summary"];
+  return isObject(summary) && isObject(summary["byPriority"]) && isObject(summary["byStatus"]);
+}
+
 // ─── Main ─────────────────────────────────────────────────────────────────────
+/** Exit code: 0 ok, 2 the report is missing or invalid. */
 export function runJiraOncall(
   reportPath: string,
   person: string | undefined,
@@ -73,7 +87,7 @@ export function runJiraOncall(
 
   if (!fs.existsSync(reportPath)) {
     console.error(`\n❌  File not found: ${reportPath}\n`);
-    return 1;
+    return 2;
   }
 
   console.log("\n" + "━".repeat(55));
@@ -91,10 +105,15 @@ export function runJiraOncall(
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error(`\n❌  Failed to read/parse JSON: ${message}\n`);
-    return 1;
+    return 2;
   }
 
-  if (!report.defects || report.defects.length === 0) {
+  if (!isReport(report)) {
+    console.error(`\n❌  Not a report made by "engkit jira report": ${reportPath}\n`);
+    return 2;
+  }
+
+  if (report.defects.length === 0) {
     console.error("\n⚠️   No defects found in the report.\n");
     return 0;
   }
