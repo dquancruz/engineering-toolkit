@@ -24,8 +24,10 @@ const env = { ...process.env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM:
 
 /** Runs a program; on Windows npm and the installed command are .cmd files, which need a shell. */
 function run(program, args, { cwd = project, status = 0, shell = false } = {}) {
-  const quoted = shell ? [`"${program}"`, args.map((a) => `"${a}"`)] : [program, args];
-  const r = spawnSync(quoted[0], quoted[1], { cwd, env, shell, encoding: "utf-8", timeout: 180_000 });
+  const options = { cwd, env, encoding: "utf-8", timeout: 180_000 };
+  // quoted only when needed: npm.cmd looks for itself in the wrong folder if its bare name is quoted
+  const quote = (text) => (/^[\w.:\\/-]+$/.test(text) ? text : `"${text}"`);
+  const r = shell ? spawnSync([program, ...args].map(quote).join(" "), { ...options, shell }) : spawnSync(program, args, options);
   console.log(`$ ${path.basename(program)} ${args.join(" ")}  -> ${r.status}`);
   assert.equal(r.status, status, `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}`);
   return r.stdout;

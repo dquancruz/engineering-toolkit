@@ -3,12 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { vi } from "vitest";
 
-/** Same normalization used to produce the golden files (timestamps only). */
+/** Same normalization used to produce the golden files: timestamps, and the output folders as Linux writes them. */
 export function normalize(text: string): string {
   return text
     .split("\n")
     .map((line) =>
       line
+        // Windows shows the paths it writes with its own separator
+        .replace(/\b(reports|tickets)\\/g, "$1/")
         .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}/g, "TS")
         .replace(/\d{4}-\d{2}-\d{2}T[0-9:.]+Z/g, "ISO")
         .replace(/(generated_at|\*\*Date\*\* \|)[^,]*/g, "$1 X")
