@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { git } from "../git-helpers.js";
 import { tmpDir } from "../helpers.js";
 import { FakeAsker } from "../prompt/helpers.js";
 import { ENV_FILE_PASSWORD, ENV_FILE_VALUE, KEY, UNUSUAL_KEY, fakeToken, src } from "./fixtures.js";
 import { FakeClient, aiRepo, commitAll, commitRun, head, stage, testEnv, write } from "./helpers.js";
+
+// every test builds git repositories, which is slow on Windows
+vi.setConfig({ testTimeout: 30_000 });
 
 const staged = (ai?: Record<string, unknown>) => {
   const dir = aiRepo(ai);

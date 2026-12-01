@@ -30,6 +30,8 @@ export interface EngkitConfig {
   rebuild?: RebuildPaths;
   /** `engkit ai`: off unless `enabled` is true. */
   ai?: AiConfig;
+  /** `engkit scaffold`: where its templates are; relative to the project, absolute or starting with "~". */
+  scaffold?: { templatesDir: string };
 }
 
 export const AI_LANGUAGES = ["auto", "es", "en"] as const;
@@ -235,6 +237,14 @@ function validateAi(value: unknown): AiConfig {
   return out;
 }
 
+function validateScaffold(value: unknown): { templatesDir: string } {
+  const dir = isObject(value) && Object.keys(value).every((k) => k === "templatesDir") ? value["templatesDir"] : undefined;
+  if (typeof dir !== "string" || dir.trim() === "") {
+    throw new Error(`Invalid ${CONFIG_FILE}: "scaffold" must be an object with "templatesDir", a folder path`);
+  }
+  return { templatesDir: dir };
+}
+
 /** The path of the sources register from `sources.doc` (shared) or `legacy.sources` (0.6.0). */
 function readSources(data: Record<string, unknown>): string | null {
   const shared = data["sources"];
@@ -342,6 +352,7 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
 
   if (data["branch"] !== undefined) config.branch = validateBranch(data["branch"]);
   if (data["ai"] !== undefined) config.ai = validateAi(data["ai"]);
+  if (data["scaffold"] !== undefined) config.scaffold = validateScaffold(data["scaffold"]);
   if (data["legacy"] !== undefined) config.legacy = validateLegacy(data["legacy"]);
   const sources = readSources(data);
   if (sources !== null) config.sources = { doc: sources };

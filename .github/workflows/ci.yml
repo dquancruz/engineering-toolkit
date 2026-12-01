@@ -40,6 +40,22 @@ jobs:
       - run: npm ci
       - run: npx vitest run test/agent test/ai test/branch test/changelog test/env test/legacy test/rebuild test/sources-compat.test.ts
 
+  # The mock server and the templates open ports, write files and start programs, which differ on each system.
+  mock-scaffold:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run test/mock test/scaffold
+
   # The web app is a separate package: its own lockfile, unit tests, build checks and browser tests.
   web:
     runs-on: ubuntu-latest

@@ -16,10 +16,28 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 7 | **Requirements and rebuild profiles**: non-functional requirements and constraints, rebuild plan with vertical slices, strangler and data plans, `engkit requirements`, `engkit testplan` | Done |
 | 8 | **Utilities web app** (`web/`): JSON formatter and type generator, format converter, regex tester, JWT decoder (static site, nothing leaves the browser) | Done |
 | 9 | **Mermaid in the web app**: live diagrams with syntax errors, SVG and PNG export, Mermaid code from tables, on its own page | Done |
-| 10 | **AI features**: `engkit ai commit`, `engkit ai pr`, off by default (needs `ANTHROPIC_API_KEY`) | In review |
-| 11 | **The rest**: `engkit mock`, `engkit scaffold` | Planned |
+| 10 | **AI features**: `engkit ai commit`, `engkit ai pr`, off by default (needs `ANTHROPIC_API_KEY`) | Done |
+| 11 | **The rest**: `engkit mock`, `engkit scaffold` | In review |
+| 12 | **Road to 1.0**: the checklist below | Planned |
+
+## Road to 1.0
+
+Phase 11 ships as 0.11.0. Version 1.0.0 needs all of these:
+
+- [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes.
+- [ ] A written compatibility policy for command flags, exit codes, `.engkit.json`, frontmatter, the template manifest and the secrets baseline.
+- [ ] The whole test suite passing on Linux, Windows and macOS (see "Future ideas").
+- [ ] Installing from the release `.tgz` and upgrading a 0.x project, both tested on a clean machine.
+- [ ] Decide the license (proposal: MIT), add the `LICENSE` file and the `author` field.
 
 ## Decisions
+
+- `engkit mock` listens on 127.0.0.1 by default, refuses other `Host` names there, has CORS off, and never connects anywhere: only local `$ref`. Its log has route templates, never headers, bodies or values.
+- The mock server, router and data generator are plain Node; `ajv` is used only for `--validate`, because a partial validator could accept invalid requests silently. `format` is not validated.
+- A `scaffold` template is a folder with `engkit-template.yaml` and `files/`; variables are `{{engkit.name}}` so they do not clash with other template languages.
+- `scaffold` creates nothing if any file exists. With `init`, the destination must be new or empty. Commands are argument lists without a shell or variables, shown first and confirmed at a terminal; no flag skips the question.
+- No remote templates: they are cloned and reviewed by hand (arbitrary code through commands and files, mutable references, git transports and submodules, symlinks and credentials are the risks avoided).
+- The version after Phase 11 is 0.11.0; 1.0.0 waits for "Road to 1.0".
 
 - `engkit ai` is off unless `.engkit.json` has `ai.enabled: true`. It sends the least it can: `ai pr` sends no diff without `--with-diff`; `.env`, key and credential files are never sent (not even their names), lockfiles and binaries only by name; none of this is configurable.
 - The secret check of `engkit prompt` blocks the request with no override flag. In code files an unquoted reference is not a "secret assignment" (this replaced a closed list of environment references, which blocked ordinary code, like reading a token limit from a request object); configuration and unknown file types keep the strict rule.
