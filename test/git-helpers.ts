@@ -8,10 +8,12 @@ import { tmpDir } from "./helpers.js";
 const globalConfig = path.join(os.tmpdir(), "engkit-test-gitconfig");
 fs.writeFileSync(globalConfig, "");
 
+export const GIT_ENV = { GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1" };
+
 export function git(dir: string, args: string[], env: NodeJS.ProcessEnv = {}): string {
   return execFileSync("git", ["-C", dir, "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
     encoding: "utf-8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1", ...env },
+    env: { ...process.env, ...GIT_ENV, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
 }

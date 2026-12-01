@@ -1,0 +1,2 @@
+# The same bytes on every system: templates are copied into projects and the tests compare exact text.
+* text=auto eol=lf

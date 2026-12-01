@@ -10,6 +10,8 @@ export default defineConfig({
     // no test may call the real API
     setupFiles: ["test/no-network.ts"],
     pool: "forks",
+    // starting git and node is several times slower on Windows runners
+    ...(process.platform === "win32" ? { testTimeout: 30_000, hookTimeout: 30_000 } : {}),
     // the web app is a separate package with its own dependencies and tests
     exclude: [...configDefaults.exclude, "web/**"],
   },
