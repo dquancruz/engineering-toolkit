@@ -42,10 +42,12 @@ engineering-toolkit/
 ├── web/                        developer utilities in the browser (separate package, see web/README.md)
 ├── templates/                  es/en document templates; agent/guard.mjs is the Claude Code guard hook
 ├── test/                       vitest tests and fixtures
+├── scripts/                    CI helpers: retried installs and the test of the packed install
 ├── knowledge/                  Reference notes
 ├── checklists/                 Checklists (es/en); ai-prompt.md is the source of `engkit prompt`
 ├── CHANGELOG.md                Changes per release, generated with `engkit changelog`
 ├── ROADMAP.md                  Phases and status
+├── COMPATIBILITY.md            What stays stable from 1.0
 ├── LICENSE, NOTICE             Apache License 2.0
 └── README.md
 ```
@@ -54,7 +56,7 @@ engineering-toolkit/
 
 ## 🛠️ `engkit` CLI
 
-Requires **Node.js 22 or newer**.
+Requires **Node.js 22 or newer**, on Linux, Windows or macOS. [COMPATIBILITY.md](COMPATIBILITY.md) says what stays stable from version 1.0.
 
 ### Install
 
@@ -67,7 +69,7 @@ npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.1
 engkit --help
 ```
 
-npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.11.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack` and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
+npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.11.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
 
 **Alternative: clone and link** (for development)
 
@@ -95,7 +97,10 @@ Development:
 ```bash
 npm test             # builds, then runs vitest
 npx tsc --noEmit
+npm pack && node scripts/smoke-tarball.mjs ./*.tgz   # installs the package in an empty folder and runs it
 ```
+
+CI runs the whole suite on Linux (Node 22, 24 and 26), Windows and macOS (Node 24), the smoke test of the packed install on the three, and the web app's tests (see [web/README.md](web/README.md)). Install steps are tried up to 3 times. `test/upgrade.test.ts` checks [projects made with older releases](test/fixtures/upgrade/README.md).
 
 ### Release cycle
 
@@ -132,7 +137,7 @@ gh run watch "$(run_id release.yml)" --exit-status &&             # 6. the relea
 gh release view "v$V"                                             #    includes engineering-toolkit-$V.tgz
 ```
 
-`release.yml` runs the tests, checks that the tag matches `package.json`, builds the `.tgz` and creates the GitHub Release. Its notes are `engkit changelog <previous tag> <tag> --stdout` plus a compare link (GitHub's generated notes if there is no previous tag). `gh run watch` needs the run ID when it is not run in an interactive terminal; the `sleep` gives GitHub time to register the run.
+`release.yml` runs the tests, checks that the tag matches `package.json`, builds the `.tgz`, runs the smoke test on it and creates the GitHub Release. Its notes are `engkit changelog <previous tag> <tag> --stdout` plus a compare link (GitHub's generated notes if there is no previous tag). `gh run watch` needs the run ID when it is not run in an interactive terminal; the `sleep` gives GitHub time to register the run.
 
 **If the tag points to the wrong commit** and no release was created (`gh release view "v$V"` says it is not found), delete it and run the block again:
 

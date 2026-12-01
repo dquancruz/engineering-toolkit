@@ -129,6 +129,8 @@ npx playwright install chromium firefox webkit   # once; on Linux add --with-dep
 npm run test:e2e            # runs against the built site
 ```
 
+CI runs the type check, the unit tests, the build and its tests on Linux, Windows and macOS, and the browser tests on Linux.
+
 ```
 src/core/       conversions, type generators, regex, JWT and diagram code: pure functions without DOM
 src/ui/         Preact components of index.html, and what both pages share
