@@ -59,7 +59,8 @@ jobs:
   # and browser tests on Linux.
   web:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # on Linux the browser tests take about 18 minutes, and the system packages from 1 to 17 when the mirror is slow
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -93,7 +94,7 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - run: bash ../scripts/retry.sh npx playwright install --with-deps chromium firefox webkit
         if: runner.os == 'Linux'
-        timeout-minutes: 20
+        timeout-minutes: 30
       - run: npm run test:e2e # behaviour, privacy and accessibility
         if: runner.os == 'Linux'
       - run: npm audit --audit-level=moderate
