@@ -1,3 +1,5 @@
+import { UsageError } from "../errors.js";
+
 /**
  * Merges the engkit guards into a Claude Code `settings.json` without overwriting what is there.
  * Pure: takes the file text and returns the new text.
@@ -62,7 +64,7 @@ export function guardHookGroup(): Record<string, unknown> {
   };
 }
 
-export class SettingsError extends Error {}
+export class SettingsError extends UsageError {}
 
 export interface MergeResult {
   text: string;

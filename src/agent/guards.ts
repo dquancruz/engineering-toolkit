@@ -199,7 +199,9 @@ export function testGuards(cwd: string): GuardsReport {
   }
   let settings: Record<string, unknown>;
   try {
-    settings = JSON.parse(fs.readFileSync(settingsFile, "utf-8")) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("it must be a JSON object");
+    settings = parsed as Record<string, unknown>;
   } catch (e) {
     add("setup", SETTINGS_FILE, "fail", `invalid JSON: ${e instanceof Error ? e.message : String(e)}`);
     return { code: 2, items };

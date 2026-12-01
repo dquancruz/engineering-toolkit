@@ -7,6 +7,7 @@ import { loadChecklist } from "../../src/prompt/checklist.js";
 import { resolveToken } from "../../src/prompt/project.js";
 import { tmpDir } from "../helpers.js";
 import { fixtureText, projectCopy, promptFixture, run } from "./helpers.js";
+import { GIT_ENV } from "../git-helpers.js";
 
 const fakeToken = "gh" + "p_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3jL5";
 
@@ -201,7 +202,6 @@ const initGit = (dir: string) => execFileSync("git", ["-C", dir, "init", "-q", "
 
 describe("--save", () => {
   const options = { preset: "feature", goal: "Add pagination to GET /orders", done: "`GET /orders?page=2` returns 20 items" } as const;
-  const gitEnv = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 
   it("writes the prompt and a reusable answers file, and --from reproduces the same prompt", async () => {
     const dir = projectCopy();
@@ -228,7 +228,7 @@ describe("--save", () => {
 
   it("adds the folder to .gitignore in a git repo, says so, and does it only once", async () => {
     const dir = projectCopy();
-    Object.assign(process.env, gitEnv);
+    Object.assign(process.env, GIT_ENV);
     initGit(dir);
     const first = await run(dir, { ...options, save: "a" }, { today: "2026-03-09" });
     expect(first.err).toMatch(/added the prompts folder to \.gitignore/);

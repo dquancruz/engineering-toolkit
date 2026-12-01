@@ -6,62 +6,69 @@ on:
   pull_request:
 
 jobs:
+  # The whole test suite of the CLI, on the three systems. Ubuntu also covers every supported Node version.
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: [22, 24, 26]
+        include:
+          - os: windows-latest
+            node: 24
+          - os: macos-latest
+            node: 24
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+      - run: bash scripts/retry.sh npm ci
+        timeout-minutes: 10
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm audit --audit-level=moderate
+        if: runner.os == 'Linux'
 
-  # The agent guards and the git, ai, .env, legacy and rebuild commands run on the developer's machine, so they are tested
-  # on Windows and macOS too. The rest of the suite still assumes Linux (see ROADMAP, "Future ideas").
-  portability:
+  # A clean install of the package as it would be released, with a few real commands. Node 22 is the oldest supported.
+  install:
     runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx vitest run test/agent test/ai test/branch test/changelog test/env test/legacy test/rebuild test/sources-compat.test.ts
-
-  # The mock server and the templates open ports, write files and start programs, which differ on each system.
-  mock-scaffold:
-    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
-      - run: npx vitest run test/mock test/scaffold
+      - run: bash scripts/retry.sh npm ci
+        timeout-minutes: 10
+      - run: npm pack
+      - run: bash scripts/retry.sh node scripts/smoke-tarball.mjs ./*.tgz
+        shell: bash
+        timeout-minutes: 10
 
-  # The web app is a separate package: its own lockfile, unit tests, build checks and browser tests.
+  # The web app is a separate package: its own lockfile, unit tests and build checks on the three systems,
+  # and browser tests on Linux.
   web:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    # on Linux the browser tests take about 18 minutes, and the system packages from 1 to 17 when the mirror is slow
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         working-directory: web
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -69,12 +76,26 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - run: bash ../scripts/retry.sh npm ci
+        timeout-minutes: 10
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npm run test:build # reviewed network scan and size budget
-      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:build # reviewed network scan, size budget and licences
+      - name: Find the Playwright version
+        if: runner.os == 'Linux'
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      # the browsers only; their system packages are installed every time
+      - uses: actions/cache@v6
+        if: runner.os == 'Linux'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - run: bash ../scripts/retry.sh npx playwright install --with-deps chromium firefox webkit
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
       - run: npm run test:e2e # behaviour, privacy and accessibility
+        if: runner.os == 'Linux'
       - run: npm audit --audit-level=moderate
-
+        if: runner.os == 'Linux'

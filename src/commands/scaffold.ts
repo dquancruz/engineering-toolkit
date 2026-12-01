@@ -10,6 +10,7 @@ import { conflicts, planFiles, substitute, writeFiles } from "../scaffold/files.
 import { ScaffoldError, listTemplates, loadTemplate, type Template, type Variable } from "../scaffold/manifest.js";
 import { visible } from "../text.js";
 import { runInitProfiles } from "./init.js";
+import { UsageError } from "../errors.js";
 
 export interface ScaffoldOptions {
   templates?: string;
@@ -198,6 +199,12 @@ export async function runScaffold(
           ...(manifest.init.extras !== undefined ? { extras: manifest.init.extras } : {}),
         });
       } catch (e) {
+        if (e instanceof PromptCancelled) {
+          err('"engkit init" did not finish and no command was run. The files were created; finish "engkit init" in the destination.');
+          throw e;
+        }
+        // anything else is a bug and must not look like a failed init
+        if (!(e instanceof UsageError || (e as NodeJS.ErrnoException).syscall !== undefined)) throw e;
         err(`error: ${visible((e as Error).message)}`);
       }
       if (code !== 0) {

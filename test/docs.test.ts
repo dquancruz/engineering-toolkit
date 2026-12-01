@@ -12,6 +12,7 @@ import { formatPendingId, nextPendingNumber } from "../src/docs/pending.js";
 import { LANGS, readTemplate } from "../src/i18n/index.js";
 import { render } from "../src/docs/render.js";
 import { captureConsole, tmpDir } from "./helpers.js";
+import { GIT_ENV } from "./git-helpers.js";
 
 const TODAY = "2026-03-09";
 const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file), "utf-8");
@@ -129,8 +130,7 @@ describe("engkit init", () => {
 
   it("uses TODO when there is no owner", () => {
     const saved = { g: process.env["GIT_CONFIG_GLOBAL"], n: process.env["GIT_CONFIG_NOSYSTEM"] };
-    process.env["GIT_CONFIG_GLOBAL"] = "/dev/null";
-    process.env["GIT_CONFIG_NOSYSTEM"] = "1";
+    Object.assign(process.env, GIT_ENV);
     try {
       init(dir, "es", null);
     } finally {

@@ -131,8 +131,10 @@ export async function withSession(lang: Lang, deps: AiDeps, run: (session: Sessi
       err(`error: ${e.message}\n`);
       return EXIT_USAGE;
     }
-    // never let an unexpected error print the key
-    throw new Error(redact(e instanceof Error ? e.message : String(e)));
+    // never let an unexpected error print the key; the error keeps its kind, which decides the exit code
+    if (!(e instanceof Error)) throw new Error(redact(String(e)));
+    e.message = redact(e.message);
+    throw e;
   }
 }
 

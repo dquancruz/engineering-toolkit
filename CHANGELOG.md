@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.12.0] - 2026-12-01
+
+### Breaking changes
+
+- use the same exit codes in every command (6115e0c)
+  usage errors, an invalid --lang or .engkit.json, init without a terminal to confirm, evidence without the legacy profile and jira with a missing or invalid file now exit 2 (they exited 1); unexpected errors exit 70 (they exited 1); Ctrl+C during init exits 130.
+
+### Features
+
+- license engkit under Apache-2.0 and publish third-party notices (2f24f0b)
+- **mock:** use path values in the body and fit formatted strings to their length (30126ec)
+
 ## [v0.11.0] - 2026-11-30
 
 ### Features

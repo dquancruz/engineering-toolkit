@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SELF_ROOT, type EvidenceRootConfig } from "../config.js";
 import { runGit } from "../git/exec.js";
+import { UsageError } from "../errors.js";
 
 // Code cited as evidence is read and hashed, never printed or copied into the project.
 
@@ -14,7 +15,7 @@ export interface EvidenceRef {
   end: number;
 }
 
-export class EvidenceRefError extends Error {}
+export class EvidenceRefError extends UsageError {}
 
 const REF = /^([A-Za-z0-9_-]{2,}):(.+?):(\d+)(?:-(\d+))?$/;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;

@@ -17,27 +17,33 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 8 | **Utilities web app** (`web/`): JSON formatter and type generator, format converter, regex tester, JWT decoder (static site, nothing leaves the browser) | Done |
 | 9 | **Mermaid in the web app**: live diagrams with syntax errors, SVG and PNG export, Mermaid code from tables, on its own page | Done |
 | 10 | **AI features**: `engkit ai commit`, `engkit ai pr`, off by default (needs `ANTHROPIC_API_KEY`) | Done |
-| 11 | **The rest**: `engkit mock`, `engkit scaffold` | In review |
-| 12 | **Road to 1.0**: the checklist below | Planned |
+| 11 | **The rest**: `engkit mock`, `engkit scaffold` | Done |
+| 12 | **Road to 1.0**: the checklist below | In review |
 
 ## Road to 1.0
 
-Phase 11 ships as 0.11.0. Version 1.0.0 needs all of these:
+Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of these are met:
 
-- [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes.
-- [ ] A written compatibility policy for command flags, exit codes, `.engkit.json`, frontmatter, the template manifest and the secrets baseline.
-- [ ] The whole test suite passing on Linux, Windows and macOS (see "Future ideas").
-- [ ] Installing from the release `.tgz` and upgrading a 0.x project, both tested on a clean machine.
-- [ ] Decide the license (proposal: MIT), add the `LICENSE` file and the `author` field.
+- [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes. **Pending, the owner's to confirm. Started 2026-12-01; ends 2026-12-29.** The change of 0.12.0 to the data `mock` generates does not restart the period, and neither does its change to the exit codes: both go in before 0.12.0 is published (confirmed by the owner for the exit codes on 2026-12-01).
+- [x] A written compatibility policy for command flags, exit codes, `.engkit.json`, frontmatter, the template manifest and the secrets baseline ([COMPATIBILITY.md](COMPATIBILITY.md)).
+- [x] The whole test suite passing on Linux, Windows and macOS (CI; the browser tests of the web app run on Linux only).
+- [x] Installing from the packed `.tgz` and upgrading a 0.x project, both tested on a clean machine (CI runners; projects made with 0.6.0 and 0.10.0).
+- [x] License: Apache-2.0, with the `LICENSE` and `NOTICE` files and the `author` field.
 
 ## Decisions
+
+- Exit codes mean the same in every command (since 0.12.0): `0` done or nothing to do, `1` a negative result, `2` it could not run because of usage, input, configuration or a missing requirement, `70` a bug in engkit, `130` cancelled with Ctrl+C (`mock` stops with `0`). An unexpected error never prints its message or any path of the user: it says where to report it.
 
 - `engkit mock` listens on 127.0.0.1 by default, refuses other `Host` names there, has CORS off, and never connects anywhere: only local `$ref`. Its log has route templates, never headers, bodies or values.
 - The mock server, router and data generator are plain Node; `ajv` is used only for `--validate`, because a partial validator could accept invalid requests silently. `format` is not validated.
 - A `scaffold` template is a folder with `engkit-template.yaml` and `files/`; variables are `{{engkit.name}}` so they do not clash with other template languages.
 - `scaffold` creates nothing if any file exists. With `init`, the destination must be new or empty. Commands are argument lists without a shell or variables, shown first and confirmed at a terminal; no flag skips the question.
 - No remote templates: they are cloned and reviewed by hand (arbitrary code through commands and files, mutable references, git transports and submodules, symlinks and credentials are the risks avoided).
-- The version after Phase 11 is 0.11.0; 1.0.0 waits for "Road to 1.0".
+- The version after Phase 11 is 0.11.0 and after Phase 12 it is 0.12.0; 1.0.0 waits for "Road to 1.0".
+- Apache-2.0. `elkjs` (EPL-2.0 or GPL-3.0), which `mermaid` installs, is not distributed: the build replaces it with a stub and a test checks it (see `web/README.md`).
+- From 1.0 the public interface and the rules for changing it are in `COMPATIBILITY.md`.
+- CI runs the whole CLI suite and the web unit and build tests on Linux, Windows and macOS; the browser tests run on Linux only.
+- `mock` gives a path value only to the fields of the body itself that can hold it; examples of a whole response or object, `const` and `enum` are not replaced.
 
 - `engkit ai` is off unless `.engkit.json` has `ai.enabled: true`. It sends the least it can: `ai pr` sends no diff without `--with-diff`; `.env`, key and credential files are never sent (not even their names), lockfiles and binaries only by name; none of this is configurable.
 - The secret check of `engkit prompt` blocks the request with no override flag. In code files an unquoted reference is not a "secret assignment" (this replaced a closed list of environment references, which blocked ordinary code, like reading a token limit from a request object); configuration and unknown file types keep the strict rule.
@@ -83,6 +89,5 @@ Phase 11 ships as 0.11.0. Version 1.0.0 needs all of these:
 
 ## Future ideas
 
-- **Make the tests that assume Linux portable.** CI runs the whole suite on Ubuntu only; Windows and macOS run just `test/agent` (the guard is the part that runs on every developer machine). Several other tests assume Linux (for example `/dev/null` and path separators; `test/global-setup.ts` already starts `npm` through a shell on Windows). Make them portable and run the full suite on all three systems.
-
 - **Auditable exceptions for `engkit check`.** Today an accepted ADR cannot be corrected in place (a typo needs a superseding ADR) and there is no way to silence a rule. Idea: an `exceptions` list in `.engkit.json`, each entry with the ADR/line ID, the commit it applies to and a reason, reported by `check` as a **warning** so exceptions stay visible.
+- **Web end-to-end tests in the official Playwright image.** Run the browser tests of `web/` inside the official Playwright Docker image, which already has the browsers and their system packages, so CI no longer depends on the apt mirror.

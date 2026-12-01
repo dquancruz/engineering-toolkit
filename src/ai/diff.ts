@@ -1,7 +1,8 @@
 import { runGit } from "../git/exec.js";
 import { isLockfile, isSensitivePath } from "./exclude.js";
+import { UsageError } from "../errors.js";
 
-export class CollectError extends Error {}
+export class CollectError extends UsageError {}
 
 export interface ChangedFile {
   path: string;

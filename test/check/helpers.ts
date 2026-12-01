@@ -4,6 +4,7 @@ import path from "node:path";
 import { runAdrAccept } from "../../src/commands/adr.js";
 import { runInit } from "../../src/commands/init.js";
 import { runNewAdr } from "../../src/commands/new.js";
+import { GIT_ENV } from "../git-helpers.js";
 import { captureConsole, tmpDir } from "../helpers.js";
 
 export const TODAY = "2026-03-09";
@@ -11,7 +12,7 @@ export const TODAY = "2026-03-09";
 export function git(dir: string, ...args: string[]): string {
   return execFileSync("git", ["-C", dir, "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
     encoding: "utf-8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    env: { ...process.env, ...GIT_ENV },
     stdio: ["ignore", "pipe", "pipe"],
   });
 }

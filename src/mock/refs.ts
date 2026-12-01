@@ -1,7 +1,8 @@
 import { isRecord, visible } from "../text.js";
+import { UsageError } from "../errors.js";
 
 /** A problem of the specification or of the options; the server does not start. */
-export class MockError extends Error {}
+export class MockError extends UsageError {}
 
 /** The value a local reference (`#/a/b`) points to. Nothing outside the document is ever read or downloaded. */
 export function pointer(document: unknown, ref: string): unknown {

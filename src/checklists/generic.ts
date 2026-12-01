@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseFrontmatter } from "../docs/frontmatter.js";
 import { checklistsRoot, type Lang } from "../i18n/index.js";
+import { UsageError } from "../errors.js";
 
 /** The checklists besides `ai-prompt.md`. */
 export const CHECKLIST_IDS = ["code-review", "definition-of-done", "system-design", "threat-model"] as const;
@@ -35,7 +36,7 @@ export interface GenericChecklist {
   variants: Variant[];
 }
 
-export class GenericChecklistError extends Error {}
+export class GenericChecklistError extends UsageError {}
 
 const COMMENT = /\s*<!--\s*([\w-]+)\s*(?::\s*([\w-]+))?\s*-->\s*$/;
 

@@ -28,7 +28,7 @@ import { PENDING_TYPES, runNewAdr, runNewPending, type PendingType } from "./com
 
 const collect = (value: string, previous: string[]) => [...previous, value];
 
-function readVersion(): string {
+export function readVersion(): string {
   const pkg = new URL("../package.json", import.meta.url);
   return (JSON.parse(readFileSync(pkg, "utf-8")) as { version: string }).version;
 }
@@ -48,7 +48,15 @@ export function createProgram(): Command {
     .addOption(
       new Option("--lang <lang>", "language for templates and messages").choices([...LANGS])
     )
-    .showHelpAfterError();
+    .showHelpAfterError()
+    // commander throws instead of exiting, so usage errors get the code of engkit (set before the subcommands, which inherit it)
+    .exitOverride()
+    .addHelpText(
+      "after",
+      `
+Exit codes: 0 done or nothing to do, 1 negative result (findings, validation failed, blocked, refused or failed),
+2 wrong usage, input or configuration, or a missing requirement, 70 internal error (a bug), 130 cancelled.`
+    );
 
   // Resolve the language once, before any subcommand runs.
   program.hook("preAction", (thisCommand) => {
@@ -92,7 +100,9 @@ Examples:
   engkit init
   engkit init --lang en --owner "Jane Doe"
   engkit init --profile base,agent --agent reviewer --dry-run
-  engkit init --profile agent --yes`
+  engkit init --profile agent --yes
+
+Exit code: 0 ok, 2 invalid --profile, --with or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
     )
     .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean }) => {
       const profiles: Profile[] = parseProfiles(opts.profile);
@@ -145,6 +155,8 @@ Example:
       `
 Also regenerates the ADR index.
 
+Exit code: 0 ok, 1 --supersedes names an ADR that is not accepted, 2 invalid input or project not initialized.
+
 Examples:
   engkit new adr "Use PostgreSQL for storage"   → docs/adr/0001-use-postgresql-for-storage.md
   engkit new adr "Move to MySQL" --supersedes ADR-0001`
@@ -160,7 +172,7 @@ Examples:
     .argument("[title]", "short title of the item")
     .addOption(new Option("--type <type>", "kind of item").choices([...PENDING_TYPES]).default("question"))
     .option("--owner <name>", "owner (default: git config user.name, else TODO)")
-    .addHelpText("after", `\nExample:\n  engkit new pendiente "Confirm retention period" --type question --owner "Jane Doe"`)
+    .addHelpText("after", `\nExample:\n  engkit new pendiente "Confirm retention period" --type question --owner "Jane Doe"\n\nExit code: 0 ok, 2 invalid input or project not initialized.`)
     .action((title: string | undefined, opts: { type: PendingType; owner?: string }) => {
       runNewPending(title, ctx.lang, { type: opts.type, owner: opts.owner });
     });
@@ -174,7 +186,7 @@ Examples:
     .option("--area <area>", "group used by the rule index")
     .option("--question <P-xx>", "open question about it (repeatable)", collect, [])
     .option(...owner)
-    .addHelpText("after", `\nExample:\n  engkit new rn "Late fee after 30 days" --area billing`)
+    .addHelpText("after", `\nExample:\n  engkit new rn "Late fee after 30 days" --area billing\n\nExit code: 0 ok, 2 invalid input or missing profile.`)
     .action((title: string, opts: NewItemOptions) => {
       runNewItem("rule", title, ctx.lang, opts);
     });
@@ -187,7 +199,7 @@ Examples:
     .option("--source <F-xx>", "source of the expected result, never code (repeatable)", collect, [])
     .option("--defect <D>", "defect it covers (repeatable)", collect, [])
     .option(...owner)
-    .addHelpText("after", `\nExample:\n  engkit new pa "Fee on day 31" --rule RN-0001 --source F-02`)
+    .addHelpText("after", `\nExample:\n  engkit new pa "Fee on day 31" --rule RN-0001 --source F-02\n\nExit code: 0 ok, 2 invalid input or missing profile.`)
     .action((title: string, opts: NewItemOptions) => {
       runNewItem("test", title, ctx.lang, opts);
     });
@@ -200,7 +212,7 @@ Examples:
     .option("--rule <RN>", "business rule it affects (repeatable)", collect, [])
     .option("--question <P-xx>", "open question about it (repeatable)", collect, [])
     .option(...owner)
-    .addHelpText("after", `\nExample:\n  engkit new defecto "Fee is charged twice" --rule RN-0001`)
+    .addHelpText("after", `\nExample:\n  engkit new defecto "Fee is charged twice" --rule RN-0001\n\nExit code: 0 ok, 2 invalid input or missing profile.`)
     .action((title: string, opts: NewItemOptions) => {
       runNewItem("defect", title, ctx.lang, opts);
     });
@@ -213,7 +225,7 @@ Examples:
     .option("--rule <RN>", "business rule it covers (repeatable)", collect, [])
     .option("--test <PA>", "acceptance test that checks it (repeatable)", collect, [])
     .option(...owner)
-    .addHelpText("after", `\nExample:\n  engkit new slice "Issue an invoice" --rule RN-0001 --test PA-0001`)
+    .addHelpText("after", `\nExample:\n  engkit new slice "Issue an invoice" --rule RN-0001 --test PA-0001\n\nExit code: 0 ok, 2 invalid input or missing profile.`)
     .action((title: string, opts: NewSliceOptions) => {
       runNewSlice(title, ctx.lang, opts);
     });
@@ -247,7 +259,7 @@ kind) and title is skipped. In the guided mode nothing is written until the end.
       decided_by: Legal
       origin: [ADR-0002]
 
-Exit code: 0 ok, 1 possible secret, 2 bad input or no terminal, 130 cancelled.`
+Exit code: 0 ok, 1 possible secret, 2 bad input, missing profile or no terminal, 130 cancelled.`
     )
     .action(async (opts: RequirementsOptions) => {
       process.exitCode = await runRequirements(ctx.lang, opts);
@@ -283,7 +295,7 @@ Examples:
     .command("hash")
     .description('Print the "definition" that the results file of a data plan must carry')
     .argument("<file>", "data plan file")
-    .addHelpText("after", `\nExample:\n  engkit data hash docs/rebuild/data/invoices.md`)
+    .addHelpText("after", `\nExample:\n  engkit data hash docs/rebuild/data/invoices.md\n\nExit code: 0 ok, 2 the file is missing or is not a data plan.`)
     .action((file: string) => {
       process.exitCode = runDataHash(file);
     });
@@ -301,7 +313,7 @@ Examples:
 Roots come from "evidenceRoots" in .engkit.json ("self" is this project); .engkit.local.json overrides
 their paths on one machine. A reference written by hand without a hash gets it with this command.
 
-Exit code: 0 ok, 1 root not available or the recorded content differs, 2 bad input.
+Exit code: 0 ok, 1 the recorded content differs, 2 bad input, no legacy profile or root not available.
 
 Example:
   engkit evidence add RN-0001 erp:src/billing/fee.cbl:120-128`
@@ -318,7 +330,7 @@ Example:
     .addHelpText(
       "after",
       `
-Exit code: 0 up to date, 1 something needs review, 2 bad input.
+Exit code: 0 up to date, 1 something needs review (also a root that is not available), 2 bad input or no legacy profile.
 
 Examples:
   engkit evidence update
@@ -340,6 +352,8 @@ Examples:
 Fails if the ADR is not "proposed" or its owner is TODO. Regenerates the ADR index.
 After the acceptance is committed, "engkit check" rejects any later change to the ADR
 except status -> superseded and adding superseded_by.
+
+Exit code: 0 ok, 1 the ADR is not proposed or has no owner, 2 invalid or unknown ID.
 
 Example:
   engkit adr accept ADR-0003`
@@ -374,7 +388,7 @@ Evidence whose root is not available is reported as not verified (evidence-unava
 Requirements and rebuild profiles add their own rules (see the README), among them constraint-origin,
 single-writer, data-results (errors) and requirement-measurable, rule-unplanned, slice-untested (warnings).
 
-Exit code: 0 no errors, 1 errors found, 2 the project could not be checked (run "engkit init").
+Exit code: 0 no errors, 1 errors found, 2 the project could not be checked (run "engkit init" or fix .engkit.json).
 
 Examples:
   engkit check
@@ -436,7 +450,7 @@ Warnings about empty or weak elements never block.
 Answers file (keys in English): preset, goal, context, material[], limits[], autonomy,
 done, verify[], response. Flags override the file.
 
-Exit codes: 0 ok, 1 blocked (secret, or warnings with --strict), 2 bad input or no terminal.
+Exit codes: 0 ok, 1 blocked (secret, or warnings with --strict), 2 bad input or no terminal, 130 cancelled.
 
 Examples:
   engkit prompt
@@ -452,7 +466,7 @@ Examples:
     .description("Generate the ADR index and, with the legacy profile, the rule index (generated files; do not edit them)")
     .addHelpText(
       "after",
-      "\nWrites paths.decisions (docs/DECISIONES.md or docs/DECISIONS.md) and legacy.rulesIndex (docs/REGLAS.md or\ndocs/RULES.md) as stored in .engkit.json."
+      "\nWrites paths.decisions (docs/DECISIONES.md or docs/DECISIONS.md) and legacy.rulesIndex (docs/REGLAS.md or\ndocs/RULES.md) as stored in .engkit.json.\n\nExit code: 0 ok, 2 project not initialized."
     )
     .action(() => {
       const config = loadConfig();
@@ -480,7 +494,7 @@ Examples:
 It refuses a name that matches "protectedBranches" (ignoring case) or an existing branch.
 The name is printed on stdout.
 
-Exit code: 0 ok, 1 refused or git failed, 2 bad input.
+Exit code: 0 ok, 1 refused or git failed, 2 bad input or no repository.
 
 Examples:
   engkit branch ABC-123 "Add pagination" --type fix   → fix/ABC-123-add-pagination
@@ -506,7 +520,7 @@ Reads <from>..<to> without merge commits. Sections: breaking changes ("!" or a "
 features, fixes, performance and other (messages that do not follow the convention). The date is the one of
 the <to> commit. The rest of the file is not touched. Headings follow --lang.
 
-Exit code: 0 ok, 1 the release is already in the file, 2 bad input or shallow clone.
+Exit code: 0 ok, 1 the release is already in the file, 2 bad input, no repository or shallow clone.
 
 Examples:
   engkit --lang en changelog v1.1.0 HEAD --release v1.2.0
@@ -580,7 +594,7 @@ ANTHROPIC_API_KEY is read from the environment only. .env, key and credential fi
 and binaries only by name. If what would be sent looks like it contains a secret, nothing is sent; there is no
 option to override it, only reviewed exceptions ("ai baseline add").
 
-Exit code: 0 ok, 1 blocked or failed, 2 not enabled or bad input, 130 cancelled.`
+Exit code: 0 ok, 1 blocked, refused or failed, 2 not enabled, bad input or missing requirement, 130 cancelled.`
     );
 
   ai.command("commit")
@@ -594,7 +608,9 @@ The message is printed to stdout. Committing is a second question that needs a t
 
 Examples:
   engkit ai commit --dry-run
-  engkit ai commit`
+  engkit ai commit
+
+Exit code: see "engkit ai --help".`
     )
     .action(async (opts: AiOptions) => {
       process.exitCode = await runAiCommit(ctx.lang, opts);
@@ -619,7 +635,9 @@ engkit never pushes.
 Examples:
   engkit ai pr --dry-run
   engkit ai pr --base develop --with-diff > pr.md
-  engkit ai pr --create`
+  engkit ai pr --create
+
+Exit code: see "engkit ai --help".`
     )
     .action(async (opts: AiPrOptions) => {
       process.exitCode = await runAiPr(ctx.lang, opts);
@@ -641,7 +659,9 @@ Your .env values and your API key cannot be accepted. Nothing is sent.
 Commit the file and review its changes in every pull request: an entry lets that value be sent from then on.
 
 Example:
-  engkit ai baseline add --reason "fake tokens used by the tests"`
+  engkit ai baseline add --reason "fake tokens used by the tests"
+
+Exit code: see "engkit ai --help".`
     )
     .action(async (opts: BaselineOptions) => {
       process.exitCode = await runAiBaselineAdd(ctx.lang, opts);
@@ -713,7 +733,7 @@ If any file already exists, nothing is created. Commands are shown, with the fil
 after you confirm at a terminal; no flag skips that question. Review a template before using it: its files can
 run code later.
 
-Exit code: 0 ok, 1 something exists or a command failed, 2 bad input, 130 cancelled.
+Exit code: 0 ok, 1 something exists, or init or a command failed, 2 bad input, 130 cancelled.
 
 Examples:
   engkit scaffold --list
@@ -740,7 +760,9 @@ Environment:
 
 Examples:
   engkit jira report Jira.csv
-  engkit jira report Jira.csv "Jane Doe" --out ./out`
+  engkit jira report Jira.csv "Jane Doe" --out ./out
+
+Exit code: 0 ok, 2 the CSV is missing, invalid or empty.`
     )
     .action((csv: string, person: string | undefined, opts: { out: string }) => {
       process.exitCode = runJiraReport(csv, person, { out: opts.out });
@@ -758,7 +780,9 @@ Examples:
       `
 Examples:
   engkit jira oncall reports/report_Jira_2026-05-13T19-06-42.json
-  engkit jira oncall reports/report_Jira_2026-05-13T19-06-42.json "Daniel Quan" "Sprint 42"`
+  engkit jira oncall reports/report_Jira_2026-05-13T19-06-42.json "Daniel Quan" "Sprint 42"
+
+Exit code: 0 ok, 2 the report is missing or invalid.`
     )
     .action(
       (

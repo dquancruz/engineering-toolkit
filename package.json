@@ -1,7 +1,9 @@
 {
   "name": "engineering-toolkit",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "engkit: CLI with engineering tools (docs templates, prompt builder, git helpers, Jira reports)",
+  "author": "Daniel Quan Cruz",
+  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "engkit": "dist/cli.js"
@@ -9,7 +11,8 @@
   "files": [
     "dist",
     "templates",
-    "checklists"
+    "checklists",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22"
@@ -26,8 +29,6 @@
     "jira",
     "adr"
   ],
-  "author": "",
-  "license": "ISC",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/dquancruz/engineering-toolkit.git"

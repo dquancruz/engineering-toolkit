@@ -67,9 +67,9 @@ describe("jira report parity", () => {
     expect(fs.readdirSync("custom/dir")).toHaveLength(2);
   });
 
-  it("fails with exit code 1 for a missing file", () => {
+  it("fails with exit code 2 for a missing file", () => {
     const { result, stderr } = captureConsole(() => runJiraReport("nope.csv", undefined));
-    expect(result).toBe(1);
+    expect(result).toBe(2);
     expect(stderr).toContain("File not found: nope.csv");
   });
 
@@ -100,8 +100,8 @@ describe("jira oncall parity", () => {
     expect(fs.readdirSync("t")[0]).toMatch(/^oncall_Oncall_Engineer_/);
   });
 
-  it("fails with exit code 1 for a missing report", () => {
+  it("fails with exit code 2 for a missing report", () => {
     const { result } = captureConsole(() => runJiraOncall("nope.json", undefined, undefined));
-    expect(result).toBe(1);
+    expect(result).toBe(2);
   });
 });

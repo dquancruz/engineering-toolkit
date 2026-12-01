@@ -17,6 +17,9 @@ const PAGES = [
   { page: "mermaid.html", assets: /^assets\/mermaid-/, budget: 1000 * 1024, policy: MERMAID_CSP, allowed: MERMAID_ALLOWED },
 ];
 
+/** The licence notices of each page: nothing links to them, but they are published with it. */
+const NOTICES = ["THIRD-PARTY-LICENSES.txt", "THIRD-PARTY-LICENSES-mermaid.txt"];
+
 /** The files a page names in its HTML. */
 const filesOf = (page: string) => [page, ...[...read(page).matchAll(/(?:src|href)="\.\/([^"?#]+)"/g)].map((m) => m[1]!)];
 
@@ -25,9 +28,9 @@ describe("the built site", () => {
     for (const { page } of PAGES) expect(fs.existsSync(path.join(dist, page)), 'run "npm run build" first').toBe(true);
   });
 
-  it("has only the two pages and the files they name", () => {
+  it("has only the two pages, the files they name and the licence notices", () => {
     const named = PAGES.flatMap(({ page }) => filesOf(page));
-    expect(files().map((f) => f.replaceAll("\\", "/")).sort()).toEqual(named.sort());
+    expect(files().map((f) => f.replaceAll("\\", "/")).sort()).toEqual([...named, ...NOTICES].sort());
   });
 
   describe.each(PAGES)("$page", ({ page, assets, budget, policy, allowed }) => {
@@ -73,6 +76,25 @@ describe("the built site", () => {
 
   const script = (page: string) => read(filesOf(page).find((f) => f.endsWith(".js"))!);
   const library = (file: string) => fs.readFileSync(path.join(web, "node_modules", file), "utf-8");
+
+  // elkjs is EPL-2.0 or GPL-3.0: mermaid installs it, and the build must replace it with a stub
+  it("has no code of ELK", () => {
+    const marker = "org.eclipse.elk";
+    // the marker is real: it would be there if the library were bundled
+    expect(library("elkjs/lib/elk.bundled.js")).toContain(marker);
+    for (const file of files()) expect(read(file), file).not.toContain(marker);
+    for (const file of NOTICES) expect(read(file), file).not.toMatch(/^## elkjs /m);
+    expect(script("mermaid.html")).toContain("The ELK layout is not included");
+  });
+
+  it("publishes the licence of the packages in each page", () => {
+    const names = (file: string) => [...read(file).matchAll(/^## (\S+) \d+\.\d+\.\d+\S*$/gm)].map((m) => m[1]!);
+    const [first, mermaid] = NOTICES.map(names) as [string[], string[]];
+    expect(first).toEqual(expect.arrayContaining(["preact", "yaml", "smol-toml", "fast-xml-parser", "@nodable/entities"]));
+    expect(first).not.toContain("mermaid");
+    expect(mermaid).toEqual(expect.arrayContaining(["mermaid", "d3", "dompurify", "khroma", "preact"]));
+    expect(read(NOTICES[0]!)).toContain("Copyright");
+  });
 
   it("keeps Mermaid out of the first page", () => {
     expect(script("mermaid.html")).toContain("securityLevel");

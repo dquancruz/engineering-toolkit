@@ -11,6 +11,7 @@ import { AGENT_CHOICES, installAgentProfile, type AgentChoice } from "../agent/i
 import { generateIndex } from "./index-cmd.js";
 import { runInitLegacy } from "./legacy.js";
 import { REBUILD_EXTRAS, runInitRebuild, runInitRequirements, type RebuildExtra } from "./rebuild.js";
+import { UsageError } from "../errors.js";
 
 export { AGENT_CHOICES };
 
@@ -22,11 +23,11 @@ export function parseProfiles(value: string): Profile[] {
   const out: Profile[] = [];
   for (const part of value.split(",").map((p) => p.trim()).filter((p) => p !== "")) {
     if (!(PROFILES as readonly string[]).includes(part)) {
-      throw new Error(`Invalid profile "${part}". Use: ${PROFILES.join(", ")} (combine with commas, e.g. base,agent).`);
+      throw new UsageError(`Invalid profile "${part}". Use: ${PROFILES.join(", ")} (combine with commas, e.g. base,agent).`);
     }
     if (!out.includes(part as Profile)) out.push(part as Profile);
   }
-  if (out.length === 0) throw new Error(`Empty --profile. Use: ${PROFILES.join(", ")}.`);
+  if (out.length === 0) throw new UsageError(`Empty --profile. Use: ${PROFILES.join(", ")}.`);
   return out;
 }
 
@@ -35,7 +36,7 @@ export function parseExtras(value: string): RebuildExtra[] {
   const parts = [...new Set(value.split(",").map((p) => p.trim()).filter((p) => p !== ""))];
   const unknown = parts.find((p) => !(REBUILD_EXTRAS as readonly string[]).includes(p));
   if (unknown !== undefined || parts.length === 0) {
-    throw new Error(`Invalid --with "${unknown ?? value}". Use: ${REBUILD_EXTRAS.join(", ")}.`);
+    throw new UsageError(`Invalid --with "${unknown ?? value}". Use: ${REBUILD_EXTRAS.join(", ")}.`);
   }
   return parts as RebuildExtra[];
 }
@@ -145,7 +146,7 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
 export async function runInitProfiles(lang: Lang, options: InitProfilesOptions = {}): Promise<number> {
   const profiles = options.profiles ?? ["base"];
   let code = 0;
-  if (options.extras?.length && !profiles.includes("rebuild")) throw new Error('--with only applies to "--profile rebuild".');
+  if (options.extras?.length && !profiles.includes("rebuild")) throw new UsageError('--with only applies to "--profile rebuild".');
   // projects created with 0.6.0 keep the sources register inside "legacy": move it to the shared section
   const moved = migrateSourcesConfig(options.cwd ?? process.cwd(), options.dryRun === true);
   if (moved !== null) {

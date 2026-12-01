@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { API_KEY_KIND, type PayloadFinding } from "./payload.js";
+import { UsageError } from "../errors.js";
 
 export const BASELINE_FILE = ".engkit-secrets-baseline.json";
 
@@ -14,7 +15,7 @@ export interface BaselineEntry {
   reason: string;
 }
 
-export class BaselineError extends Error {}
+export class BaselineError extends UsageError {}
 
 export function fingerprint(file: string, rule: string, value: string): string {
   return createHash("sha256").update(JSON.stringify([file, rule, value.trim()])).digest("hex");

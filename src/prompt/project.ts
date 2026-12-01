@@ -5,8 +5,9 @@ import { findAdrFile, formatAdrNumber, listAdrs, parseAdrRef } from "../docs/adr
 import { parsePendingEntries } from "../docs/pending.js";
 import { visibleText } from "../check/text.js";
 import type { Checklist } from "./checklist.js";
+import { UsageError } from "../errors.js";
 
-export class ProjectRefError extends Error {}
+export class ProjectRefError extends UsageError {}
 
 export interface ProjectInfo {
   /** Accepted ADRs. */

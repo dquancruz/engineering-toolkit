@@ -16,6 +16,7 @@ import { TestPlanError, buildTestPlan, generateTestPlan } from "../rebuild/testp
 import { loadLegacy } from "../legacy/load.js";
 import { DEFAULT_SOURCES_DOC, ensureSources } from "../sources/register.js";
 import { DEFAULT_LEGACY_PATHS, runInitLegacy, type Output } from "./legacy.js";
+import { UsageError } from "../errors.js";
 
 export const REBUILD_EXTRAS = ["strangler", "data"] as const;
 export type RebuildExtra = (typeof REBUILD_EXTRAS)[number];
@@ -143,15 +144,15 @@ export function runNewSlice(title: string, lang: Lang, options: NewSliceOptions 
   const cwd = options.cwd ?? process.cwd();
   const { out } = streams(options);
   const config = loadConfig(cwd);
-  if (!config.rebuild || !config.legacy) throw new Error(`${CONFIG_FILE} has no "rebuild" section. Run "engkit init --profile rebuild" first.`);
+  if (!config.rebuild || !config.legacy) throw new UsageError(`${CONFIG_FILE} has no "rebuild" section. Run "engkit init --profile rebuild" first.`);
   const rebuild = loadRebuild(cwd, config.rebuild);
   const legacy = loadLegacy(cwd, config.legacy);
 
   const cleanTitle = title.trim().replace(/\s+/g, " ");
   const slug = slugify(cleanTitle);
-  if (slug === "") throw new Error("The title must contain letters or numbers.");
+  if (slug === "") throw new UsageError("The title must contain letters or numbers.");
   const list = (values: string[] | undefined, known: string[], what: string) => {
-    for (const v of values ?? []) if (!known.includes(v)) throw new Error(`${what} ${v} does not exist.`);
+    for (const v of values ?? []) if (!known.includes(v)) throw new UsageError(`${what} ${v} does not exist.`);
     return `[${[...new Set(values ?? [])].join(", ")}]`;
   };
   const rules = list(options.rule, legacy.items.rule.map((i) => i.id), "Rule");

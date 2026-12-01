@@ -15,6 +15,7 @@ import { evidenceOf, loadLegacy, type Legacy, type LegacyItem } from "../legacy/
 import { DIR_KEY, ITEM_KINDS, formatItemId, itemFilePattern, type ItemKind } from "../legacy/model.js";
 import { generateRulesIndex } from "../legacy/rules-index.js";
 import { ensureSources, loadSources } from "../sources/register.js";
+import { UsageError } from "../errors.js";
 
 export const DEFAULT_LEGACY_PATHS: Record<Lang, LegacyPaths> = {
   es: { rulesDir: "docs/reglas", testsDir: "docs/pruebas", defectsDir: "docs/defectos", rulesIndex: "docs/REGLAS.md" },
@@ -32,7 +33,7 @@ const streams = (o: Output) => ({ out: o.out ?? ((l: string) => console.log(l)),
 
 function legacyProject(cwd: string): Legacy {
   const paths = loadConfig(cwd).legacy;
-  if (!paths) throw new Error(`${CONFIG_FILE} has no "legacy" section. Run "engkit init --profile legacy" first.`);
+  if (!paths) throw new UsageError(`${CONFIG_FILE} has no "legacy" section. Run "engkit init --profile legacy" first.`);
   return loadLegacy(cwd, paths);
 }
 
@@ -111,10 +112,10 @@ export function runNewItem(kind: ItemKind, title: string, lang: Lang, options: N
 
   const cleanTitle = title.trim().replace(/\s+/g, " ");
   const slug = slugify(cleanTitle);
-  if (slug === "") throw new Error("The title must contain letters or numbers.");
+  if (slug === "") throw new UsageError("The title must contain letters or numbers.");
 
   const check = (values: string[] | undefined, known: Set<string>, what: string) => {
-    for (const v of values ?? []) if (!known.has(v)) throw new Error(`${what} ${v} does not exist${what === "Question" ? " or is not open" : ""}.`);
+    for (const v of values ?? []) if (!known.has(v)) throw new UsageError(`${what} ${v} does not exist${what === "Question" ? " or is not open" : ""}.`);
     return `[${[...new Set(values ?? [])].join(", ")}]`;
   };
   const rules = check(options.rule, new Set(legacy.items.rule.map((i) => i.id)), "Rule");
@@ -123,7 +124,7 @@ export function runNewItem(kind: ItemKind, title: string, lang: Lang, options: N
   const register = loadSources(cwd, loadConfig(cwd).sources!.doc)?.entries ?? [];
   const expected = check(options.source, new Set(register.map((e) => e.id)), "Source");
   const code = (options.source ?? []).find((s) => register.find((e) => e.id === s)?.fields["type"]?.value === "code");
-  if (code) throw new Error(`${code} is of type "code": the expected result of a test cannot come from code.`);
+  if (code) throw new UsageError(`${code} is of type "code": the expected result of a test cannot come from code.`);
 
   const dir = legacy.paths[DIR_KEY[kind]];
   // an ID is never reused, so deleted files count too
@@ -177,7 +178,7 @@ interface Change {
 function writeEvidence(cwd: string, item: LegacyItem, changes: Change[]): void {
   const text = fs.readFileSync(path.join(cwd, item.file), "utf-8");
   const block = FRONTMATTER.exec(text)?.[1];
-  if (block === undefined) throw new Error(`${item.file} has no valid frontmatter.`);
+  if (block === undefined) throw new UsageError(`${item.file} has no valid frontmatter.`);
   const doc = YAML.parseDocument(block);
 
   let list = doc.get("evidence");
@@ -185,7 +186,7 @@ function writeEvidence(cwd: string, item: LegacyItem, changes: Change[]): void {
     list = doc.createNode([]);
     doc.set("evidence", list);
   }
-  if (!isSeq(list)) throw new Error(`${item.file}: "evidence" must be a list.`);
+  if (!isSeq(list)) throw new UsageError(`${item.file}: "evidence" must be a list.`);
   list.flow = false;
 
   for (const change of changes) {
@@ -222,7 +223,7 @@ function findItem(legacy: Legacy, id: string): LegacyItem {
 
 /**
  * `engkit evidence add <ID> <root:path:lines>`: records the reference with the hash of those lines.
- * Exit code: 0 ok, 1 it could not be verified or differs from the recorded one, 2 bad input.
+ * Exit code: 0 ok, 1 the content differs from the recorded one, 2 bad input or root not available.
  */
 export function runEvidenceAdd(id: string, text: string, options: DocOptions & Output = {}): number {
   const cwd = options.cwd ?? process.cwd();
@@ -234,7 +235,7 @@ export function runEvidenceAdd(id: string, text: string, options: DocOptions & O
     const root = reader.root(ref.root);
     if (!root.available) {
       err(`error: evidence root "${ref.root}" (${root.configured}) is not available. Set its path in ${LOCAL_CONFIG_FILE}.`);
-      return 1;
+      return 2;
     }
     const lines = reader.lines(ref);
     if (lines === null) throw new EvidenceRefError(`${ref.path} does not exist in the root "${ref.root}".`);

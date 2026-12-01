@@ -19,7 +19,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: bash scripts/retry.sh npm ci
+        timeout-minutes: 10
       - run: npx tsc --noEmit
       - run: npm test
       - name: Check that the tag matches package.json
@@ -31,6 +32,9 @@ jobs:
           fi
       - name: Pack
         run: npm pack
+      - name: Install the tarball in a clean folder and run it
+        run: bash scripts/retry.sh node scripts/smoke-tarball.mjs ./*.tgz
+        timeout-minutes: 10
       - name: Create GitHub Release with the tarball
         env:
           GH_TOKEN: ${{ github.token }}

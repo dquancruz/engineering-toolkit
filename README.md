@@ -42,10 +42,13 @@ engineering-toolkit/
 ├── web/                        developer utilities in the browser (separate package, see web/README.md)
 ├── templates/                  es/en document templates; agent/guard.mjs is the Claude Code guard hook
 ├── test/                       vitest tests and fixtures
+├── scripts/                    CI helpers: retried installs and the test of the packed install
 ├── knowledge/                  Reference notes
 ├── checklists/                 Checklists (es/en); ai-prompt.md is the source of `engkit prompt`
 ├── CHANGELOG.md                Changes per release, generated with `engkit changelog`
 ├── ROADMAP.md                  Phases and status
+├── COMPATIBILITY.md            What stays stable from 1.0
+├── LICENSE, NOTICE             Apache License 2.0
 └── README.md
 ```
 
@@ -53,7 +56,7 @@ engineering-toolkit/
 
 ## 🛠️ `engkit` CLI
 
-Requires **Node.js 22 or newer**.
+Requires **Node.js 22 or newer**, on Linux, Windows or macOS. [COMPATIBILITY.md](COMPATIBILITY.md) says what stays stable from version 1.0.
 
 ### Install
 
@@ -62,11 +65,11 @@ The CLI is not published to npm. `dist/` is not versioned, so releases ship a pr
 **Main method: install the tarball from a GitHub Release**
 
 ```bash
-npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.11.0/engineering-toolkit-0.11.0.tgz
+npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.12.0/engineering-toolkit-0.12.0.tgz
 engkit --help
 ```
 
-npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.11.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack` and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
+npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.12.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
 
 **Alternative: clone and link** (for development)
 
@@ -94,7 +97,10 @@ Development:
 ```bash
 npm test             # builds, then runs vitest
 npx tsc --noEmit
+npm pack && node scripts/smoke-tarball.mjs ./*.tgz   # installs the package in an empty folder and runs it
 ```
+
+CI runs the whole suite on Linux (Node 22, 24 and 26), Windows and macOS (Node 24), the smoke test of the packed install on the three, and the web app's tests (see [web/README.md](web/README.md)). Install steps are tried up to 3 times. `test/upgrade.test.ts` checks [projects made with older releases](test/fixtures/upgrade/README.md).
 
 ### Release cycle
 
@@ -131,13 +137,25 @@ gh run watch "$(run_id release.yml)" --exit-status &&             # 6. the relea
 gh release view "v$V"                                             #    includes engineering-toolkit-$V.tgz
 ```
 
-`release.yml` runs the tests, checks that the tag matches `package.json`, builds the `.tgz` and creates the GitHub Release. Its notes are `engkit changelog <previous tag> <tag> --stdout` plus a compare link (GitHub's generated notes if there is no previous tag). `gh run watch` needs the run ID when it is not run in an interactive terminal; the `sleep` gives GitHub time to register the run.
+`release.yml` runs the tests, checks that the tag matches `package.json`, builds the `.tgz`, runs the smoke test on it and creates the GitHub Release. Its notes are `engkit changelog <previous tag> <tag> --stdout` plus a compare link (GitHub's generated notes if there is no previous tag). `gh run watch` needs the run ID when it is not run in an interactive terminal; the `sleep` gives GitHub time to register the run.
 
 **If the tag points to the wrong commit** and no release was created (`gh release view "v$V"` says it is not found), delete it and run the block again:
 
 ```bash
 git push origin ":refs/tags/v$V" && git tag -d "v$V"
 ```
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Done, or nothing to do |
+| `1` | Negative result: findings, a failed validation, something blocked, refused or failed |
+| `2` | It could not run: wrong usage, input or configuration, or a missing requirement |
+| `70` | Internal error: a bug in engkit. It says where to [report it](https://github.com/dquancruz/engineering-toolkit/issues), without printing the error message or your paths |
+| `130` | Cancelled with Ctrl+C at a question (`mock` ends with `0`) |
+
+The cases of each command are in [COMPATIBILITY.md](COMPATIBILITY.md#exit-codes).
 
 ### Global options
 
@@ -238,7 +256,7 @@ The patterns `.env*` live only in the hook because a deny rule on `.env.*` would
 
 `*` is a wildcard. A custom list replaces the default one.
 
-**Merging `.claude/settings.json`.** The file is read as JSON (if it is not valid JSON, for example because of comments, nothing is changed). `permissions.deny` and `permissions.ask` get the missing rules appended; `allow` and every other key are kept, as are the indentation and line endings. The hook group is identified by `engkit-guard.mjs`: it is added or updated in place, so running `init` again is safe. Then the **diff is printed** and you are asked to confirm (default: no). Without a terminal nothing is written unless you pass `--yes` (exit code 1). `--dry-run` prints what would be created and the diff, and writes nothing. The write is atomic. It warns if `permissions.defaultMode` is `bypassPermissions`. It does not touch `settings.local.json`.
+**Merging `.claude/settings.json`.** The file is read as JSON (if it is not valid JSON, for example because of comments, nothing is changed). `permissions.deny` and `permissions.ask` get the missing rules appended; `allow` and every other key are kept, as are the indentation and line endings. The hook group is identified by `engkit-guard.mjs`: it is added or updated in place, so running `init` again is safe. Then the **diff is printed** and you are asked to confirm (default: no). Without a terminal nothing is written unless you pass `--yes` (exit code 2). `--dry-run` prints what would be created and the diff, and writes nothing. The write is atomic. It warns if `permissions.defaultMode` is `bypassPermissions`. It does not touch `settings.local.json`.
 
 **Upgrading from 0.4.0:** run `engkit init --profile agent --update-guard` to add the ask rules and the new guard; until then `test-guards` fails.
 
@@ -288,9 +306,13 @@ Creates the next ADR, e.g. `docs/adr/0007-title-in-kebab-case.md`, with `status:
 
 `--supersedes <ID>` (e.g. `ADR-0003`) creates the new ADR with `supersedes: ADR-0003` and marks the old one `status: superseded` with `superseded_by: <new ADR>`. Nothing else in the old ADR changes (not even its `date`). Only an `accepted` ADR can be superseded; nothing is written if it is not.
 
+Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` invalid input or project not initialized.
+
 ### `engkit new pendiente [title]` (alias `new pending`)
 
 Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. Options: `--type review|question` (default `question`), `--owner "<name>"`.
+
+Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 
 ### `engkit adr accept <ID>`
 
@@ -298,13 +320,17 @@ Moves an ADR from `proposed` to `accepted` and sets its `date` to today. `<ID>` 
 
 After the acceptance is **committed**, the ADR is immutable: `engkit check` allows only `status: accepted` → `superseded` and adding `superseded_by` (use `engkit new adr ... --supersedes`). Any other change is an error.
 
+Exit code: `0` ok, `1` not `proposed` or without owner, `2` invalid or unknown ID.
+
 ### `engkit index`
 
 With the legacy profile it also regenerates the [rule index](#rule-index). Regenerates the ADR index (number, title, status, date, supersedes / superseded by). It is a generated file and says so in its header: do not edit it. `new adr` and `adr accept` run it for you; `check` warns (`index-stale`) when it is out of date.
 
+Exit code: `0` ok, `2` project not initialized.
+
 ### `engkit check [--json] [--strict] [--allow-unavailable-evidence]`
 
-Verifies the project documents. Output is one line per finding, `file:line  severity  [rule]  message`, and exits **0** without errors, **1** with errors and **2** when the project cannot be checked (no `.engkit.json`: run `engkit init`). `--json` prints `{ ok, errors[], warnings[], summary }`. `--strict` turns warnings into errors.
+Verifies the project documents. Output is one line per finding, `file:line  severity  [rule]  message`, and exits **0** without errors, **1** with errors and **2** when the project cannot be checked (not initialized: run `engkit init`; or an invalid `.engkit.json`). `--json` prints `{ ok, errors[], warnings[], summary }`. `--strict` turns warnings into errors.
 
 | Rule | Severity | What it verifies |
 |---|---|---|
@@ -345,7 +371,7 @@ Use it in CI:
 - uses: actions/checkout@v7
   with:
     fetch-depth: 0        # full history, needed by adr-immutable and log-append-only
-- run: npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.11.0/engineering-toolkit-0.11.0.tgz
+- run: npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.12.0/engineering-toolkit-0.12.0.tgz
 - run: engkit check --strict
 ```
 
@@ -448,7 +474,9 @@ The hash is 12 hex characters of SHA-256 over the bytes of the lines without lea
 
 With `--strict` warnings become errors, including `evidence-unavailable`. In a CI that does not have the old code, say so explicitly with `engkit check --strict --allow-unavailable-evidence`: that one warning stays a warning and the report still says how many references were not verified.
 
-`engkit evidence update [IDs...]` rewrites the line numbers of references that **moved**. Content that **changed** is recorded again only for the items named in `--accept <ID>`: read the rule against the new code first. Exit code: `0` up to date, `1` something needs review, `2` bad input.
+`engkit evidence update [IDs...]` rewrites the line numbers of references that **moved**. Content that **changed** is recorded again only for the items named in `--accept <ID>`: read the rule against the new code first. Exit code: `0` up to date, `1` something needs review (also a root that is not available), `2` bad input or no legacy profile.
+
+`engkit evidence add` ends with `0` recorded or unchanged, `1` the lines differ from the recorded ones, `2` bad input, no legacy profile or root not available.
 
 A reference cannot leave its root (`..`, absolute paths and symlinks pointing outside are rejected) and `.env` files cannot be cited. `engkit` reads the cited files to hash them and never prints or stores their content. Note that a `.engkit.json` can point a root anywhere on your disk, so review changes to `evidenceRoots` as you would review code.
 
@@ -788,7 +816,7 @@ Settings in `.engkit.json`, all optional (these are the defaults):
 
 `ticketPattern` must match the whole ID and is case-sensitive: with the default, `abc-123` is part of the description. With `"requireTicket": true` a branch without a ticket is refused. The description is lower-cased, loses its accents and is cut at 60 characters. If a custom `types` list lacks `feature`, its first entry is the default.
 
-It **refuses** to create a branch whose name matches `protectedBranches` (compared ignoring case, also with `--dry-run`) or that already exists. Exit code: **0** ok, **1** refused or git failed, **2** bad input.
+It **refuses** to create a branch whose name matches `protectedBranches` (compared ignoring case, also with `--dry-run`) or that already exists. Exit code: **0** ok, **1** refused or git failed, **2** bad input or no repository.
 
 ### `engkit changelog <from> <to>`
 
@@ -810,7 +838,7 @@ engkit changelog v1.0.0 --from-start       # first release: everything up to v1.
 
 Sections: breaking changes (`type!:` or a `BREAKING CHANGE:` footer, whatever the type), features, fixes, performance and **other**, which holds every message that does not follow the convention or has an unknown type, so nothing is dropped silently. Merge commits are skipped, and the number of commits left out by type is reported on stderr. The section date is the date of the `<to>` commit, so the same history gives the same text. New sections go above the previous releases and no other line changes. Headings follow `--lang`. `@name` is wrapped in backticks and `<` is escaped, so publishing the text notifies nobody.
 
-Exit code: **0** ok, **1** the release is already in the file, **2** bad input or shallow clone.
+Exit code: **0** ok, **1** the release is already in the file, **2** bad input, no repository or shallow clone.
 
 ### `engkit env example` and `engkit env check [files...]`
 
@@ -915,7 +943,7 @@ The terminal requirement of the second questions (and of `baseline add`) keeps s
 
 Thinking tokens [count against `max_tokens`](https://platform.claude.com/docs/en/build-with-claude/thinking). For `claude-sonnet-5-5` and `claude-haiku-5-5` engkit turns thinking off. Other models keep their default: Opus 5.5 and Fable 5.2 always think, so the answer may be cut with the default limits; raise `maxOutputTokens` if so. A declined or cut answer is an error: no other model is tried.
 
-Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled or bad input, **130** cancelled.
+Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled, bad input or missing requirement, **130** cancelled.
 
 ### `engkit mock <openapi.yaml|json>`
 
@@ -940,6 +968,10 @@ engkit mock routes.json --fail "GET /health=503" --cors http://localhost:5173
 | `--base-path <path>` | Prefix of every route (the path of `servers[0].url`; its host is ignored) |
 
 **Responses.** The status is the lowest declared `2xx`. The body is the media type's `example`, else the first of its `examples`, else data from the schema (which uses nested `example`, `default`, `const` and `enum` when present). A request can ask for another response with `Prefer: code=404` or `Prefer: example=<name>`; a code the route does not declare gets a generic error body. `--fail` wins over `Prefer`, and `Prefer` over `--error-rate`.
+
+**Path values.** In generated data, a field of the body named like a path parameter takes the value of the request: with `/users/{id}`, `GET /users/1` answers `"id": 1`. It wins over the field's `example` and `default`, never over its `const` or `enum`. It applies to the fields of the body itself (also through `$ref`, `allOf`, `oneOf` and `anyOf`), not to nested objects or lists, and only when the field can hold the value (type, limits, `pattern` and the formats below; a field with a `pattern` ignores values over 256 characters). Otherwise the field is generated as usual. An `example` of the whole response, or of the whole object, and the bodies of a routes file are never changed.
+
+**Formats.** Strings with `format` `email`, `date`, `date-time`, `time`, `uuid`, `uri`, `url`, `hostname`, `ipv4`, `ipv6` or `byte` look like it, using reserved addresses and domains for the network ones. `minLength` and `maxLength` are applied to plain strings, `email`, `uri` and `url`, and a `date-time` drops its milliseconds to fit 20 characters; when a limit does not allow the format (a `date` of 4 characters), the format wins. The other formats keep their own length.
 
 **Determinism.** The same seed, method, route and path values give the same data, whatever the order of the requests. Dates start from a fixed day, not from the clock. Delays and random errors follow the order of arrival.
 
@@ -1038,7 +1070,7 @@ engkit scaffold node-api /tmp/try --dry-run --no-run
 
 Read the commands and every file that can run code later (`--dry-run` without `--no-run` marks them): `package.json` scripts, `.claude/`, git hooks, CI workflows, editor settings, shell scripts. After a `git pull`, review the changes again.
 
-Exit code: `0` ok, `1` something exists or a command failed, `2` bad input, `130` cancelled.
+Exit code: `0` ok, `1` something exists, or `init` or a command failed, `2` bad input, `130` cancelled.
 
 ### `engkit jira report <csv> [person]`
 
@@ -1092,6 +1124,8 @@ Report structure:
 }
 ```
 
+Exit code: `0` ok (also when the person has no defects), `2` the CSV is missing, invalid or empty.
+
 ### `engkit jira oncall <report> [name] [sprint]`
 
 Turns a report JSON from `engkit jira report` into a Markdown oncall ticket, ordered by priority (Blocker, Highest, High, Medium, Low). Prints the ticket and saves it.
@@ -1106,6 +1140,8 @@ engkit jira oncall reports/report_Jira_2026-05-13T19-06-42.json "Daniel Quan" "S
 | `--out <dir>` | Directory for the ticket. Default: `tickets/`, relative to the current directory |
 
 Defaults: name `Oncall Engineer`, sprint `Current Sprint`. Output file: `oncall_<name>_<timestamp>.md`.
+
+Exit code: `0` ok (also when the report has no defects), `2` the report is missing or invalid.
 
 **Workflow:** Jira CSV → `engkit jira report` (JSON) → `engkit jira oncall` (ticket)
 
@@ -1190,6 +1226,14 @@ Write it down once.
 Never waste time re-learning the same thing twice.
 
 This toolkit evolves with my skills, projects, and experience as an engineer.
+
+---
+
+## 📄 License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Daniel Quan Cruz (see [NOTICE](NOTICE)).
+
+The CLI's production dependencies are installed by npm, each with its own licence. `test/licenses.test.ts` fails if one is not Apache-2.0, BSD-3-Clause, ISC, MIT or Unlicense. The web app is explained in [web/README.md](web/README.md#licences).
 
 ---
 

@@ -3,8 +3,9 @@ import path from "node:path";
 import { parseFrontmatter } from "../docs/frontmatter.js";
 import { checklistsRoot, type Lang } from "../i18n/index.js";
 import { ELEMENT_IDS, PRESET_IDS, isElementId, isPresetId, type ElementId, type PresetId } from "./model.js";
+import { UsageError } from "../errors.js";
 
-export class ChecklistError extends Error {}
+export class ChecklistError extends UsageError {}
 
 export interface ChecklistElement {
   id: ElementId;

@@ -1,0 +1,4 @@
+function lateFee(days) {
+  if (days > 30) return invoice.total * 0.05;
+  return 0;
+}
