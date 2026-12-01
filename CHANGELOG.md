@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.12.0] - 2026-12-01
+
+### Features
+
+- license engkit under Apache-2.0 and publish third-party notices (2f24f0b)
+- **mock:** use path values in the body and fit formatted strings to their length (30126ec)
+
 ## [v0.11.0] - 2026-11-30
 
 ### Features
