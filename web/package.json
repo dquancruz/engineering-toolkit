@@ -3,6 +3,8 @@
   "version": "0.11.0",
   "private": true,
   "description": "Developer utilities that run entirely in the browser: JSON, format converter, regex tester, JWT decoder and Mermaid diagrams",
+  "author": "Daniel Quan Cruz",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22.12"

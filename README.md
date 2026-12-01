@@ -46,6 +46,7 @@ engineering-toolkit/
 ├── checklists/                 Checklists (es/en); ai-prompt.md is the source of `engkit prompt`
 ├── CHANGELOG.md                Changes per release, generated with `engkit changelog`
 ├── ROADMAP.md                  Phases and status
+├── LICENSE, NOTICE             Apache License 2.0
 └── README.md
 ```
 
@@ -1190,6 +1191,14 @@ Write it down once.
 Never waste time re-learning the same thing twice.
 
 This toolkit evolves with my skills, projects, and experience as an engineer.
+
+---
+
+## 📄 License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Daniel Quan Cruz (see [NOTICE](NOTICE)).
+
+The CLI's production dependencies are installed by npm, each with its own licence. `test/licenses.test.ts` fails if one is not Apache-2.0, BSD-3-Clause, ISC, MIT or Unlicense. The web app is explained in [web/README.md](web/README.md#licences).
 
 ---
 

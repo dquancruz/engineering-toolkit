@@ -135,6 +135,7 @@ src/ui/         Preact components of index.html, and what both pages share
 src/mermaid/    the Mermaid page: drawing, SVG cleaning, export, its components and texts
 src/i18n.ts     Spanish and English texts
 csp.ts          the Content-Security-Policy of each page
+licenses.ts     the accepted licences and the notices written into the build
 scripts/network-scan.ts   what the build may not contain, and the reviewed exceptions
 ```
 
@@ -193,6 +194,24 @@ Automated checks do not cover everything. **Not verified with a screen reader.**
 ## Regex in Safari
 
 Chromium and Firefox keep trying a catastrophic pattern until the worker is stopped, and the app explains why. **WebKit (Safari) gives up on its own after a fraction of a second and reports no match**, even losing matches that exist further on in the text, with no error. The engine offers no way to know that this happened, so the app warns about any evaluation slower than 100 ms that results may be missing. It is a heuristic: on a very fast machine the engine could give up below that threshold.
+
+## Licences
+
+This app is part of engkit, under the [Apache License 2.0](../LICENSE).
+
+The build writes the licence and notice files of every package whose code is in each page: `dist/THIRD-PARTY-LICENSES.txt` and `dist/THIRD-PARTY-LICENSES-mermaid.txt`. They come from the modules the bundler included; code that a package had already copied into its own published files is only listed if that package says so in its files. Publish them with the site.
+
+Production dependencies must have a licence in the accepted list of `licenses.ts` (Apache-2.0, BSD-3-Clause, ISC, MIT, Unlicense), or an entry there with the review. `test/licenses.test.ts` checks the lock file. Reviewed:
+
+| Package | Declared | Review |
+|---|---|---|
+| `dompurify` | `MPL-2.0 OR Apache-2.0` | Dual licensed: used under Apache-2.0 |
+| `khroma` | no field | Its licence file is the MIT licence |
+| `elkjs` | `EPL-2.0 OR GPL-3.0-or-later` | See below |
+
+### elkjs
+
+`elkjs` is copyleft, unlike everything else here. `mermaid` depends on it, so `npm ci` installs it in `node_modules`, but engkit does not distribute it: it is not in the repository, in the CLI's package or in the built site, where `src/mermaid/stubs/elk.ts` takes its place (also in the development server). The build test "has no code of ELK" fails if it gets in. **Adding the ELK layout means reviewing the licences first**: both of its options put conditions on whoever distributes it. This is the project's own reading, not legal advice.
 
 ## Publishing
 
