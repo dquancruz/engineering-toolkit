@@ -4,6 +4,7 @@ import { unifiedDiff } from "../agent/diff.js";
 import { CONFIG_FILE, loadConfig } from "../config.js";
 import { UsageError } from "../errors.js";
 import type { Lang } from "../i18n/index.js";
+import { CODEX_TRUST_NOTE } from "../targets/hooks.js";
 import { migrateToAgents } from "../targets/migrate.js";
 import { applySync, pending, planSync, type AgentName, type Item } from "../targets/sync.js";
 
@@ -16,6 +17,8 @@ export interface SyncOptions {
   /** Move the rules of CLAUDE.md to AGENTS.md first. */
   migrate?: boolean;
   agents?: readonly AgentName[];
+  /** Leave out the note about trust in Codex (`init` has already given it). */
+  noTrustNote?: boolean;
   interactive?: boolean;
   confirm?: (message: string) => Promise<boolean>;
   out?: (line: string) => void;
@@ -75,5 +78,6 @@ export async function runSync(lang: Lang, options: SyncOptions = {}): Promise<nu
   });
   for (const i of written) out(`${i.key !== i.file ? "updated" : i.status === "create" ? "created" : i.status === "remove" ? "removed" : "updated"}  ${i.file}`);
   for (const i of skipped) out(`not written  ${i.file}  (${VERB[i.status]}${i.status === "edited" && !interactive ? "; no terminal to confirm" : ""})`);
+  if (!options.noTrustNote && written.some((i) => i.file.startsWith(".codex/"))) out(`note: ${CODEX_TRUST_NOTE}`);
   return skipped.some((i) => i.status === "edited") ? 1 : 0;
 }

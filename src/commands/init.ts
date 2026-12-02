@@ -207,6 +207,7 @@ export async function runInitProfiles(lang: Lang, options: InitProfilesOptions =
     else {
       const synced = await runSync(lang, {
         cwd,
+        noTrustNote: profiles.includes("agent"),
         ...(agents !== undefined ? { agents: agents === "both" ? ["reviewer", "builder"] : [agents] } : {}),
         ...(options.interactive !== undefined ? { interactive: options.interactive } : {}),
         ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),

@@ -31,6 +31,12 @@ describe("engkit sync", () => {
     expect(stale(dir)).toEqual([]);
   });
 
+  it("says that Codex needs trust when it writes its files", async () => {
+    const dir = await withSources();
+    write(dir, ".claude/agents/builder.md", "---\ndescription: Mine.\n---\nWork.\n");
+    expect((await sync(dir)).out).toContain("/hooks");
+  });
+
   it("--check and --dry-run write nothing; check warns", async () => {
     const dir = await withSources();
     write(dir, ".agents/rules/api.md", RULE.replace("Validate every input.", "Validate and limit every input."));

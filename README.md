@@ -341,7 +341,7 @@ Validate every input.
 Limits to know:
 
 - **Codex rules are experimental** and match only the start of a command: `git -C dir reset --hard`, `git reset -q --hard` or `sudo git clean -fd` are **not covered** and run without asking. What a `prompt` rule does in `codex exec` is not documented.
-- **Codex needs trust.** It loads project hooks and rules only in a trusted project, and runs a hook only after you review it with `/hooks`, again each time it changes. Until then there is no guard. `init` and `test-guards` say so; `check` has no rule, because engkit cannot read that state.
+- **Codex needs trust.** It loads project hooks and rules only in a trusted project, and runs a hook only after you review it with `/hooks`, again each time it changes. Until then there is no guard. `init`, `sync` and `test-guards` say so; `check` has no rule, because engkit cannot read that state.
 - **Codex hooks are not fail-closed** by documentation: the guard exits 2 on any error it can catch, but a timeout or a missing `node` may let the command run.
 - **Codex reviewer:** a custom agent inherits the sandbox of the session, and `sandbox_mode` in its file does not override it ([subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)), so the file only asks it not to edit.
 - **Cursor reviewer:** its documentation has no `tools` field; `readonly: true` is what restricts it. A reviewer installed before 0.13.0 does not have that line: add it.
