@@ -293,6 +293,8 @@ Checks the installation without risk. It starts the hook configured in `.claude/
 
 Exit code: `0` all good, `1` a check failed, `2` the guards are not installed. It cannot test Claude Code's own permission engine, only that the rules are there.
 
+With the default target, `init` does not edit an existing `CLAUDE.md` or `AGENTS.md`: it prints a suggested text for the constraints section.
+
 #### Targets: Claude Code, Cursor and Codex
 
 `--target` takes a list (`claude`, `cursor`, `codex`) and stores it as `"targets"` in `.engkit.json`; later runs of `init` and `sync` use it. The default is `claude`, and **with it alone nothing changes** from the sections above.
@@ -353,6 +355,414 @@ Limits to know:
 With these targets `test-guards` also checks each hook file and runs the guard as that tool calls it (for Codex, the configured command line itself). It cannot start Cursor or Codex.
 
 Sources (read on 2026-12-02): [Cursor hooks](https://docs.grok.com/build/agents-window/hooks), [skills](https://docs.grok.com/build/agents-window/skills), [subagents](https://docs.grok.com/build/agents-window/subagents), [third-party hooks](https://docs.grok.com/build/agents-window/reference/third-party-hooks); [Codex hooks](https://learn.chatgpt.com/docs/hooks), [rules](https://learn.chatgpt.com/docs/agent-configuration/rules), [skills](https://learn.chatgpt.com/docs/build-skills), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md); [Claude Code memory](https://code.claude.com/docs/en/memory) and [skills](https://code.claude.com/docs/en/skills).
+
+### `engkit new adr "<title>"`
+
+Creates the next ADR, e.g. `docs/adr/0007-title-in-kebab-case.md`, with `status: proposed`. The number is the highest existing one plus one (the `0000` template does not count). It starts from the project's own ADR template when it exists. Accents and symbols are removed from the file name. `--owner "<name>"` as in `init`. It also regenerates the ADR index.
+
+`--supersedes <ID>` (e.g. `ADR-0003`) creates the new ADR with `supersedes: ADR-0003` and marks the old one `status: superseded` with `superseded_by: <new ADR>`. Nothing else in the old ADR changes (not even its `date`). Only an `accepted` ADR can be superseded; nothing is written if it is not.
+
+Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` invalid input or project not initialized.
+
+### `engkit new pendiente [title]` (alias `new pending`)
+
+Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. Options: `--type review|question` (default `question`), `--owner "<name>"`.
+
+Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
+
+### `engkit adr accept <ID>`
+
+Moves an ADR from `proposed` to `accepted` and sets its `date` to today. `<ID>` can be `ADR-0003`, `0003` or `3`. It fails if the ADR is not `proposed`, or if its `owner` is `TODO` or empty (`check` would reject it). It regenerates the ADR index.
+
+After the acceptance is **committed**, the ADR is immutable: `engkit check` allows only `status: accepted` → `superseded` and adding `superseded_by` (use `engkit new adr ... --supersedes`). Any other change is an error.
+
+Exit code: `0` ok, `1` not `proposed` or without owner, `2` invalid or unknown ID.
+
+### `engkit index`
+
+With the legacy profile it also regenerates the [rule index](#rule-index). Regenerates the ADR index (number, title, status, date, supersedes / superseded by). It is a generated file and says so in its header: do not edit it. `new adr` and `adr accept` run it for you; `check` warns (`index-stale`) when it is out of date.
+
+Exit code: `0` ok, `2` project not initialized.
+
+### `engkit check [--json] [--strict] [--allow-unavailable-evidence]`
+
+Verifies the project documents. Output is one line per finding, `file:line  severity  [rule]  message`, and exits **0** without errors, **1** with errors and **2** when the project cannot be checked (not initialized: run `engkit init`; or an invalid `.engkit.json`). `--json` prints `{ ok, errors[], warnings[], summary }`. `--strict` turns warnings into errors.
+
+| Rule | Severity | What it verifies |
+|---|---|---|
+| `adr-immutable` | error | After acceptance, an ADR only changes `status` → `superseded` and gains `superseded_by`. Any other change (body, `date`, `owner`, `id`, `supersedes`, going back to `proposed`...) is an error |
+| `status-date` | error | Status documents and ADRs have a real `date` (YYYY-MM-DD); the visible "status as of" date matches the frontmatter |
+| `unique-id` | error | No duplicate ADR numbers/ids, `P-xx` or document ids; an ADR's id matches its file number |
+| `broken-ref` | error | Every `ADR-xxxx` and `P-xx` reference (body, `supersedes`, `superseded_by`) points to something that exists. Code blocks, inline code and HTML comments are ignored |
+| `log-append-only` | error | In every version of the log, the earlier lines are unchanged: lines are only added at the end |
+| `pending-owner` | error | Every `open` pending item has an owner |
+| `pending-entry` | error | Pending items have a valid `type`, `status` and `date` |
+| `todo-field` | error | `owner` and `date` are present and not `TODO` |
+| `frontmatter` | error | Every managed document has frontmatter with an `id` (and an ADR has a valid `status`) |
+| `supersede-coherence` | error | `supersedes`, `superseded_by` and `status: superseded` agree with each other; a superseded ADR has `superseded_by` |
+| `adr-deleted` | warning | An ADR file was deleted from the ADR folder (found with `git log --diff-filter=D`) |
+| `index-stale` | warning | The generated ADR index does not match the ADRs |
+| `git-history` | warning | The git-based rules could not run or cannot be trusted (see below) |
+| `missing-doc` | warning | A document configured in `.engkit.json` does not exist |
+| `targets-stale` | warning | Only with [targets](#targets-claude-code-cursor-and-codex): the generated files match their sources |
+
+With the optional profiles there are more rules: see [Legacy](#legacy-profile-engkit-init---profile-legacy), [Requirements](#requirements-profile-engkit-init---profile-requirements) and [Rebuild](#rebuild-profile-engkit-init---profile-rebuild).
+
+**How the git rules work.** For each ADR, `check` lists the commits that touched the file (following renames) and finds the first one where `status` is `accepted`. From there, every step (commit to commit, and finally the working tree against `HEAD`) must be an allowed change, so an edit that is later reverted is still caught, and an uncommitted edit is caught before you commit. The log is checked the same way: each version must start with all the lines of the previous one. Commit order is used, not dates.
+
+**When there is no usable history,** the rules never pass silently:
+
+| Situation | Result |
+|---|---|
+| Not a git repository, or no `git` | `git-history` warning; `adr-immutable`, `log-append-only` and `adr-deleted` are skipped, the rest runs |
+| ADR accepted only in the working tree (not committed yet) | `adr-immutable` warning: it cannot be verified until the acceptance is committed |
+| Untracked or never-committed log | nothing to compare yet |
+| Shallow clone | `git-history` warning: the history is incomplete. In CI use `fetch-depth: 0` |
+| `--strict` | all of the above become errors |
+
+Known limits: history is assumed to be mostly linear, and an accepted ADR cannot be corrected in place (a typo needs a superseding ADR). With no owner (`git config user.name` empty and no `--owner`), documents are created with `owner: TODO` and `check` fails until it is set.
+
+Use it in CI:
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    fetch-depth: 0        # full history, needed by adr-immutable and log-append-only
+- run: npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.12.0/engineering-toolkit-0.12.0.tgz
+- run: engkit check --strict
+```
+
+### Legacy profile: `engkit init --profile legacy`
+
+For documenting a system that will be maintained or rebuilt: what it does (business rules), how that is checked (acceptance tests), what is wrong with it (defects) and where each fact comes from. Run it with the base documents (`engkit init --profile base,legacy`), which `check` needs. It adds a `legacy` section and `evidenceRoots` to `.engkit.json`, creates the [sources register](#sources-register) if no profile did it yet, adds `.engkit.local.json` to `.gitignore` and never overwrites a file.
+
+| es / en | ID | Content |
+|---|---|---|
+| `docs/reglas/` / `docs/rules/` | `RN-0001` | One business rule per file |
+| `docs/pruebas/` / `docs/acceptance/` | `PA-0001` | One acceptance test per file (given, when, then) |
+| `docs/defectos/` / `docs/defects/` | `D-0001` | One defect of the old system per file |
+| `docs/fuentes.md` / `sources.md` | `F-01` | [Sources register](#sources-register), shared with `requirements` |
+| `docs/REGLAS.md` / `RULES.md` | | Generated rule index |
+
+Open questions stay in the pending file (`P-xx`). One file per item keeps diffs and history per rule and avoids merge conflicts when rules are added in parallel; a repeated ID is caught by `check`. Files are named `<ID>-description.md`.
+
+```bash
+engkit new rn "Late fee after 30 days" --area billing
+engkit evidence add RN-0001 erp:src/billing/fee.cbl:120-128
+engkit new pa "Fee on day 31" --rule RN-0001 --source F-02
+engkit new defecto "Fee is charged twice" --rule RN-0001     # alias: new defect
+engkit index && engkit check --strict
+```
+
+`new` takes the highest number plus one, counting deleted files, so an ID is not reused. `--rule`, `--source`, `--defect` and `--question` are repeatable and must exist.
+
+#### Sources
+
+Evidence that is not code, and the expected result of every test, cite entries of the [sources register](#sources-register).
+
+**Why a test cannot take its expected result from code.** Every PA names `expected_source`: one or more `F-xx` that are not of type `code`. An expected value copied from the code under test only confirms that the code does what it does, defects included, so it can never fail for the right reason. It has to come from somewhere that can disagree with the code: a person, a document, real data. `check` rejects a missing `expected_source`, an unknown ID, a source of type `code`, a code reference (`erp:path:10`) in the field and a source whose entry cites one. It cannot know whether a person or a document actually got the value from the code; that is for the reviewer.
+
+#### States and links
+
+| Item | `status` | Other fields |
+|---|---|---|
+| Rule | `draft`, `confirmed`, `modified`, `discarded`, `disputed` | `area`, `evidence`, `questions`, `decision` (ADR) |
+| Test | `draft`, `ready` | `rules`, `defects`, `expected_source` |
+| Defect | `suspected`, `confirmed`, `discarded` | `decision`: `preserve`, `fix`, `undecided`; `rules`, `evidence`, `questions` |
+
+`modified` means the new system changes the rule on purpose: `decision: ADR-0004` explains why, and the rule keeps the evidence of the **old** behaviour. Rules are discarded, not deleted. All items need `owner` and `date`.
+
+Each link is written on one side only (`PA → RN`, `PA → D`, `D → RN`, `RN`/`D → P`); the index computes the reverse.
+
+| Condition | `check` rule | Severity |
+|---|---|---|
+| `confirmed` or `modified` rule without evidence | `rule-evidence` | error |
+| `modified` rule without `decision: ADR-xxxx` | `rule-decision` | error |
+| ... the ADR does not exist | `broken-ref` | error |
+| ... the ADR is not `accepted` | `rule-decision` | warning |
+| `disputed` rule without an open `P-xx` | `rule-question` | error |
+| `confirmed` or `modified` rule with an open `P-xx` | `rule-question` | warning |
+| `confirmed` or `modified` rule without a PA | `rule-untested` | warning |
+| PA without rules | `test-rule` | error |
+| PA without a valid `expected_source` | `expected-source` / `broken-ref` | error |
+| PA pointing to a `discarded` rule (any PA status) | `test-discarded-rule` | warning |
+| `confirmed` defect without evidence | `defect-evidence` | error |
+| `undecided` defect without an open `P-xx` | `defect-question` | warning |
+| `fix` defect without a PA | `defect-untested` | warning |
+| A source entry with a missing or invalid field | `source-entry` | error |
+| Unknown `RN`, `PA`, `D`, `F`, `P` or `ADR` ID, in a field or a body | `broken-ref` | error |
+| Rule file deleted in git history | `rule-deleted` | warning |
+| `.md` file in an item folder with another name | `legacy-file` | warning |
+
+(`discarded` defects are exempt from the two decision warnings.) `unique-id`, `frontmatter`, `todo-field` and `status-date` also apply. These rules run only when `.engkit.json` has a `legacy` section, so other projects that mention `D-0001` are not affected.
+
+#### Code evidence
+
+Code is cited, never copied. A reference is `<root>:<path>:<line>` or `<root>:<path>:<start>-<end>`, and `engkit evidence add` records next to it a hash of those lines (and the commit, when the file is tracked and clean there):
+
+```yaml
+evidence:
+  - ref: erp:src/billing/fee.cbl:120-128
+    hash: "3f9a1c0b7d2e"
+    commit: "8be12aa04c1f"
+  - source: F-02          # evidence that is not code
+```
+
+Roots say where the old code is; paths are relative to the project or absolute. `self` is the project itself.
+
+```json
+{ "evidenceRoots": { "erp": { "path": "../old-erp", "repo": "git@example.com:org/old-erp.git" } } }
+```
+
+A machine with the code elsewhere overrides the path in `.engkit.local.json` (not versioned), with the same shape. `repo` is informative only.
+
+The hash is 12 hex characters of SHA-256 over the bytes of the lines without leading and trailing spaces, so re-indenting or changing line endings does not matter and the file's encoding does not either.
+
+| Situation | `check` |
+|---|---|
+| The hash matches those lines | ok |
+| It matches exactly one other place | `evidence-moved` (warning), with the new lines |
+| It matches several places | `evidence-ambiguous` (warning) |
+| The range has fewer than 12 non-space characters (`}`, `END-IF.`) | `evidence-weak` (warning) |
+| The content is gone, or the file or lines are missing | `evidence-changed` / `evidence-missing`: **error** for `confirmed` and `modified` rules and `confirmed` defects, warning otherwise |
+| No hash (written by hand) | `evidence-unrecorded` (warning) |
+| Invalid reference, unknown root, unquoted hash | `evidence-invalid` (error) |
+| The root folder is not available | `evidence-unavailable`: one warning per root with the number of references **not verified** |
+
+With `--strict` warnings become errors, including `evidence-unavailable`. In a CI that does not have the old code, say so explicitly with `engkit check --strict --allow-unavailable-evidence`: that one warning stays a warning and the report still says how many references were not verified.
+
+`engkit evidence update [IDs...]` rewrites the line numbers of references that **moved**. Content that **changed** is recorded again only for the items named in `--accept <ID>`: read the rule against the new code first. Exit code: `0` up to date, `1` something needs review (also a root that is not available), `2` bad input or no legacy profile.
+
+`engkit evidence add` ends with `0` recorded or unchanged, `1` the lines differ from the recorded ones, `2` bad input, no legacy profile or root not available.
+
+A reference cannot leave its root (`..`, absolute paths and symlinks pointing outside are rejected) and `.env` files cannot be cited. `engkit` reads the cited files to hash them and never prints or stores their content. Note that a `.engkit.json` can point a root anywhere on your disk, so review changes to `evidenceRoots` as you would review code.
+
+#### Rule index
+
+`engkit index` also writes `docs/REGLAS.md` (`RULES.md`): ID, title, area, status, number of evidences, tests, defects, open questions and owner, ordered by area and ID, with totals per status. It says nothing about whether evidence is current, because that depends on each machine's roots. Resolve merge conflicts in it by regenerating it.
+
+### Sources register
+
+`docs/fuentes.md` (`sources.md`) says where each fact comes from. It is shared by the `legacy` and `requirements` profiles: the first one that needs it creates it, and an existing file is never touched. Its path is in a section of its own:
+
+```json
+{ "sources": { "doc": "docs/fuentes.md" } }
+```
+
+Each entry says what the source is and how it was obtained. All four fields are required:
+
+```markdown
+### F-02: Billing manager
+
+- type: person
+- obtained_by: Jane Doe
+- obtained_on: 2026-03-09
+- method: interview
+```
+
+`type` is `code`, `database`, `schema`, `data`, `document` or `person`. Stored procedures and other code kept in a database are `code`. `check` reports a missing or invalid field (`source-entry`), repeated IDs and references to entries that do not exist.
+
+**Projects created with 0.6.0** keep the path in `legacy.sources`. They keep working unchanged (both places are read; if both exist they must be equal). Running `engkit init` with any profile moves it to `sources.doc` and leaves the file alone. After that, engkit 0.6.0 no longer accepts the configuration, so upgrade everyone who uses the project.
+
+### Requirements profile: `engkit init --profile requirements`
+
+Non-functional requirements and fixed constraints, for a new system or a rebuild. It adds a `requirements` section to `.engkit.json`, the document `docs/requisitos.md` (`requirements.md`) and, if it does not exist yet, the [sources register](#sources-register). It creates nothing else of the legacy profile. Run it with the base documents (`--profile base,requirements`), which `check` needs.
+
+```markdown
+## Non-functional requirements
+
+### RNF-01: Invoice search
+
+- category: performance
+- status: confirmed
+- measure: p95 latency with 200 concurrent users
+- target: <= 300 ms
+- verify: PA-0012
+- source: F-02
+- owner: Jane Doe
+- date: 2026-03-09
+
+## Fixed constraints <!-- engkit:constraints -->
+
+### RES-01: Deployment region
+
+- kind: region
+- value: eu-west-1
+- decided_by: Legal
+- origin: ADR-0002
+- owner: Jane Doe
+- date: 2026-03-09
+```
+
+`category`: `users`, `sensitive-data`, `performance`, `availability`, `integrations`, `maintenance`. `status`: `draft`, `confirmed`, `not-applicable` (with `reason`). `kind`: `cloud`, `region`, `identity`, `database`, `other`. `verify` is a `PA-xxxx` or a command in backticks.
+
+**Sources.** `source` and `origin` take ADR IDs and `F-xx` IDs of the [sources register](#sources-register), with the same types as in a legacy project (`code` too, though it is unusual in a new system).
+
+| Condition | `check` rule | Severity |
+|---|---|---|
+| Missing title, `category`, `status`, `owner`; `confirmed` without `measure` or `target`; `not-applicable` without `reason`; invalid `kind`, `value` or `verify` | `requirement-field` | error |
+| ... a `maintenance` requirement without `owner` (who will maintain the system) | `requirement-field` | error |
+| Constraint without `decided_by` or `origin` | `constraint-origin` | error |
+| `origin`, `source` or `verify` cites something that does not exist | `broken-ref` | error |
+| The cited ADR is not `accepted` | `origin-adr` | warning |
+| A category with no requirement | `requirement-coverage` | warning |
+| `users`, `performance` or `availability` target without a number | `requirement-measurable` | warning |
+| `confirmed` without `source` | `requirement-source` | warning |
+| `confirmed` `performance` or `availability` without `verify` | `requirement-unverified` | warning |
+
+#### `engkit requirements [--from <file>] [--dry-run]`
+
+Without `--from` it asks, category by category and then for constraints (needs a terminal). What you do not know stays `draft` and it offers to open a `P-xx` question. Nothing is written until the end. With `--from`, a YAML or JSON file:
+
+```yaml
+requirements:
+  - category: performance
+    title: Invoice search
+    status: confirmed        # draft by default
+    measure: p95 latency
+    target: <= 300 ms
+    verify: PA-0012
+    source: F-02
+constraints:
+  - kind: region
+    title: Deployment region
+    value: eu-west-1
+    decided_by: Legal
+    origin: [ADR-0002]
+```
+
+New entries are **appended** with new IDs; existing ones are never edited, and an entry with the same category (or kind) and title is skipped. Unknown keys are errors. Possible secrets block the write, as in `engkit prompt` (`--allow-secrets` overrides). Exit code: `0` ok, `1` possible secret, `2` bad input or no terminal, `130` cancelled.
+
+### Rebuild profile: `engkit init --profile rebuild`
+
+For rebuilding a system. It is `requirements` + `legacy` (both added, with a notice, when missing) + a plan made of vertical slices and a test plan. `--with strangler` and `--with data` add the optional plans, now or later.
+
+| es / en | Content |
+|---|---|
+| `docs/reconstruccion/plan.md` / `rebuild/plan.md` | Goal, exclusions, global done criteria, risks `K-01` and links |
+| `docs/reconstruccion/rebanadas/` / `rebuild/slices/` | One vertical slice per file, `SL-01` |
+| `docs/reconstruccion/estrangulador.md` / `rebuild/strangler.md` | `--with strangler` |
+| `docs/reconstruccion/datos/` / `rebuild/data/` | `--with data`: one file per target table |
+| `docs/plan-de-pruebas.md` / `test-plan.md` | Generated by `engkit testplan` |
+
+The plan links IDs and does not copy their content. What is **in** scope is the union of the slices; what is left **out** is declared in the plan's frontmatter:
+
+```yaml
+excluded:
+  - rule: RN-0007
+    reason: replaced by an external service
+    decision: ADR-0005       # optional
+```
+
+A slice (`engkit new slice "<title>" --rule RN-0001 --test PA-0001`, alias `new rebanada`):
+
+```yaml
+id: SL-01
+status: planned              # planned | in-progress | done | dropped
+order: 1
+rules: [RN-0001]
+tests: [PA-0001]
+requirements: [RNF-01]
+constraints: [RES-01]
+decisions: [ADR-0003]
+risks: [K-01]
+questions: [P-04]
+done:
+  - text: The agreed cases pass
+    verify: PA-0001          # PA or `command`
+```
+
+Risks are `### K-01: title` entries with `probability` and `impact` (`low`, `medium`, `high`), `mitigation` and `owner`.
+
+| Condition | `check` rule | Severity |
+|---|---|---|
+| `confirmed` or `modified` rule in no slice and not excluded | `rule-unplanned` | warning |
+| Slice without tests | `slice-untested` | warning |
+| A slice rule that none of its tests covers | `slice-rule-untested` | warning |
+| Slice with a `discarded` rule | `slice-discarded-rule` | warning |
+| A rule both in a slice and excluded | `plan-excluded` | warning |
+| Slice without done criteria, or a criterion without `text` or `verify` | `slice-done` | error |
+| `done` slice with a test that is not `ready` | `slice-done` | error |
+| Exclusion without a reason | `plan-excluded` | error |
+| Missing or repeated `order` | `slice-order` | error |
+| Incomplete risk | `risk-entry` | error |
+| Unknown ID | `broken-ref` | error |
+| Test plan out of date | `testplan-stale` | warning |
+
+`dropped` slices plan nothing and are not required to be complete.
+
+#### Strangler plan (`--with strangler`)
+
+```yaml
+tables:
+  - table: billing.invoices
+    writer: legacy           # legacy | new: exactly one
+    order: 1
+    handover: { to: new, date: 2027-02-01, owner: Jane Doe, slice: SL-02, status: planned }
+    verify: "`npm run test:grants -- billing.invoices`"
+```
+
+**One writer per table** (`single-writer`, error): each table appears once, comparing names without case, quotes or brackets (`[Billing].[Invoices]` is `billing.invoices`); `writer` is a single value; with `status: done` it equals `to`, and with `planned` it does not. A handover without `to`, `date`, `owner`, `slice` or `status` is an error (`handover`). Warnings: a planned date in the past, dates that contradict the order, no `verify`, a dropped slice, and an unqualified name that may be the same table as a qualified one.
+
+**Limit:** `check` validates the plan, not the database. That nothing else writes a table is only shown by the test named in `verify`, which engkit does not run.
+
+#### Data plan (`--with data`)
+
+One file per target table, with the field mapping, cleaning rules (`C-x`), transformations (`T-x`, such as 1:N splits or merged duplicates), control totals and how counts are taken:
+
+```yaml
+target: billing.invoices
+date: 2026-03-09
+owner: Jane Doe
+sources: [FACT.FACTURAS]
+fields:
+  - { from: FACT.FACTURAS.NUM, to: number }
+  - { from: FACT.FACTURAS.FLAG, dropped: unused, source: F-05 }
+cleaning:
+  - { id: C-1, rule: exclude voided invoices without amount, source: F-01 }
+transformations:
+  - { id: T-1, rule: one invoice per currency (1:N) }
+totals:
+  - { name: amount_cents }
+  - { name: tax_cents, difference: C-1 }     # the rule that explains an expected difference
+counts:
+  command: "`npm run counts -- invoices`"
+  results: counts/invoices.json
+```
+
+**engkit never connects to a database or runs your command.** Your script queries it and writes only numbers:
+
+```json
+{
+  "definition": "9c1f0a52b7de",
+  "taken_at": "2027-01-10",
+  "source": 10000,
+  "excluded": { "C-1": 120 },
+  "adjustments": { "T-1": 35 },
+  "target": 9915,
+  "totals": {
+    "amount_cents": { "source": 5000000, "target": 5000000 },
+    "tax_cents": { "source": 900000, "target": 891000 }
+  }
+}
+```
+
+`check` verifies **`source + sum(adjustments) − sum(excluded) = target`**. `excluded` cites cleaning rules and takes numbers from 0; `adjustments` are signed and cite `C-x` or `T-x` rules. `definition` comes from `engkit data hash <data file>` and identifies the mapping, rules, totals and command: after editing them the old results are reported as stale.
+
+| Condition | `check` rule | Severity |
+|---|---|---|
+| The equation does not hold, or `excluded` / `adjustments` cite an undeclared rule | `data-results` | error |
+| A total differs and has no `difference` rule; a declared total is missing or an undeclared one appears | `data-results` | error |
+| Anything but the fields above, or a value that is not a number | `data-results` | error |
+| Missing `target`, `sources` or rule text; a field without `to` or `dropped` (with reason); repeated table or rule | `data-plan` | error |
+| No `counts`, or no results file | `data-counts` | warning |
+| Results taken with another definition | `data-stale` | warning |
+
+Totals are compared as written (no rounding); exponents are not accepted. Messages never repeat a value of the results file. **Limit:** `check` trusts that the numbers came from the declared command.
+
+#### `engkit testplan [--slice <SL>] [--stdout] [--format md|json]`
+
+Writes the test plan: per slice, in order, a table of its tests (`PA`, title, rules, expected source, status) and its done criteria; then the global criteria, requirement verification, data counts, write handovers and **Gaps** (rules without a test or a slice, slices without a test, requirements and criteria without verification). It links each PA instead of copying it. `--stdout`, `--slice` and `--format json` only print. Exit code: `0` ok, `2` the project cannot be read.
 
 ### `engkit prompt`
 
