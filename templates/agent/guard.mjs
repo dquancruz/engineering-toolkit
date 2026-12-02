@@ -1,4 +1,4 @@
-// engkit-guard v2
+// engkit-guard v3
 // PreToolUse hook for Claude Code, installed by `engkit init --profile agent`.
 // Do not edit by hand: `engkit init --profile agent --update-guard` replaces it (showing a diff).
 //
@@ -413,6 +413,9 @@ function analyzeCommand(command, ctx, depth = 0) {
 
 // ---------------------------------------------------------------- entry point
 
+/** Names of the shell tool: Claude Code and Codex send "Bash"; Cursor sends "Shell", also to Claude Code hooks. */
+const SHELL_TOOLS = new Set(["Bash", "Shell"]);
+
 /**
  * @param {{ tool_name?: string, tool_input?: unknown, cwd?: string }} input hook payload
  * @param {{ projectDir: string }} env
@@ -422,11 +425,12 @@ export function evaluate(input, env) {
   try {
     const toolName = input.tool_name ?? "";
     const toolInput = input.tool_input ?? {};
-    if (toolName === "Bash") {
+    if (SHELL_TOOLS.has(toolName)) {
       const command = toolInput.command;
       if (typeof command !== "string") return null;
       const ctx = {
-        cwd: path.resolve(input.cwd ?? env.projectDir),
+        // Cursor also gives the folder of the command itself
+        cwd: path.resolve(input.cwd ?? env.projectDir, typeof toolInput.working_directory === "string" ? toolInput.working_directory : "."),
         protectedBranches: loadProtected(env.projectDir),
         asks: [],
       };

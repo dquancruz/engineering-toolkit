@@ -43,6 +43,8 @@ const bash = (name: string, command: string, expect: Case["expect"], repo: Repo 
   repo,
   ...(needs !== undefined ? { needs } : {}),
 });
+/** The same call as Cursor names it. */
+const shell = (...args: Parameters<typeof bash>): Case => ({ ...bash(...args), tool: "Shell" });
 const file = (name: string, tool: string, field: string, value: string, expect: Case["expect"]): Case => ({
   name,
   tool,
@@ -101,6 +103,13 @@ const CASES: Case[] = [
   bash("git stash drop", "git stash drop", "ask"),
   bash("git stash clear", "git stash clear", "ask"),
   bash("git stash drop after &&", "npm test && git stash drop stash@{0}", "ask"),
+  shell("rm -rf (Shell tool)", "rm -rf build", "block"),
+  shell("git push --force (Shell tool)", "git push --force origin feature/x", "block"),
+  shell("git push origin main (Shell tool)", "git push origin main", "block", "feature", "main"),
+  shell("git commit on main (Shell tool)", 'git commit -m "change"', "block", "main", "main"),
+  shell("cat .env (Shell tool)", "cat .env", "block"),
+  shell("git reset --hard (Shell tool)", "git reset --hard", "ask"),
+  shell("git status (Shell tool)", "git status", "allow"),
   bash("rm -rf wins over an ask", "git reset --hard && rm -rf build", "block"),
   bash("git clean -n (dry run)", "git clean -n", "allow"),
   bash("git clean -nfd (dry run)", "git clean -nfd", "allow"),
@@ -298,8 +307,9 @@ export function testGuards(cwd: string): GuardsReport {
         add("guard", `${verb}: ${c.name}`, "pass");
       } else {
         const wanted = { block: "exit 2 with a reason", ask: 'exit 0 with permissionDecision "ask"', allow: "exit 0 with no decision" }[c.expect];
-        const outdated = c.expect === "ask" && got === "allow" ? ' (an older guard? run "engkit init --profile agent --update-guard")' : "";
-        add("guard", `${verb}: ${c.name}`, "fail", `expected ${wanted}, got exit ${r.status ?? "none"}${stderr ? `: ${stderr}` : ""}${outdated}`);
+        const outdated = (c.expect === "ask" || c.tool === "Shell") && got === "allow" ? ' (an older guard? run "engkit init --profile agent --update-guard")' : "";
+        // a guard from before 0.13.0 is still right for Claude Code, which never sends "Shell": only warn
+        add("guard", `${verb}: ${c.name}`, c.tool === "Shell" ? "warn" : "fail", `expected ${wanted}, got exit ${r.status ?? "none"}${stderr ? `: ${stderr}` : ""}${outdated}`);
       }
     }
   } finally {
