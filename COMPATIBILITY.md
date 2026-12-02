@@ -12,13 +12,14 @@ The promise is **backward compatibility**: a newer `engkit` of the same major ve
 |---|---|
 | Commands | Command names and aliases, arguments, options, their defaults and what they write or change |
 | Exit codes | The values below |
-| Output for programs | The fields of `check --json`, `env check --json`, `agent test-guards --json`, `testplan --format json` and the report of `jira report`; the rule names of `check`; what the README says goes to stdout (the branch name of `branch`, the text of `prompt` and `ai`) |
+| Output for programs | The fields of `check --json`, `env check --json`, `agent test-guards --json`, `testplan --format json` and the report of `jira report`; the rule names of `check` (`targets-stale` since 0.13.0); what the README says goes to stdout (the branch name of `branch`, the text of `prompt` and `ai`) |
 | `.engkit.json`, `.engkit.local.json` | Keys, types, defaults and how relative paths are resolved. Keys that `engkit` does not know at the top level are kept when it rewrites the file |
 | Documents | Frontmatter fields and their allowed values, ID formats (`ADR-0001`, `P-01`, `RN-0001`, `PA-0001`, `D-0001`, `SL-01`, `RNF-01`, `RES-01`, `F-01`, `K-01`, `C-1`, `T-1`), the entry formats of the pending, sources, requirements and risk files, and the `engkit:` markers |
 | Recorded hashes | How code evidence (`engkit evidence`), data definitions (`engkit data hash`) and secrets baseline fingerprints are computed: recorded values stay valid |
 | Input files | `engkit-template.yaml` and the `{{engkit.name}}` syntax of `scaffold`; the routes file of `mock`; the answers file of `prompt --from`; the files of `requirements --from`; the data results file; the checklist format of `checklists/README.md` |
 | `mock` over HTTP | Which response is chosen, the `Prefer` header, `--validate` answering 400, and the safety rules of the README |
 | `.engkit-secrets-baseline.json` | Its format (`"version": 1`) |
+| Targets | The sources `engkit sync` reads (`.agents/skills/`, `.agents/rules/` with `description` and `paths`), where it writes, the markers `<!-- engkit:rules -->` and the format of `.engkit-targets.json` (`"version": 1`) |
 | Environment variables | `ANTHROPIC_API_KEY`, `JIRA_BASE_URL` |
 | Node.js | The oldest version in `engines` (`>=22`) |
 
@@ -29,6 +30,7 @@ These may change in any release:
 - The wording, layout and colour of messages, help texts and reports for people, in both languages. Do not parse them: use `--json`.
 - The wording of templates and of generated files. Installing a new version rewrites none of your files; `engkit index` and `testplan` regenerate theirs when you run them.
 - The data `mock` generates for a schema. The same version, seed and request give the same data; another version may not.
+- The hook files, rules and commands engkit writes for each tool: they follow Claude Code, Cursor and Codex, which change on their own schedule.
 - The text `ai` commands write, the instructions sent to the model and the default model.
 - Which texts the secret check detects: it may find more or fewer.
 - The source code: `engkit` is a command, not a library. Nothing can be imported from it.
@@ -66,6 +68,7 @@ Every command ends with `2` for an unknown command or option, a missing argument
 | `changelog` | The release is already in the file | Bad input, no repository or shallow clone | |
 | `env example` | | It could not be done | |
 | `env check` | Missing variables | A file could not be read, or nothing to compare | |
+| `sync` | Out of date (`--check`), declined or left as it was | Bad input or it cannot be done | Cancelled |
 | `ai` | Blocked, refused or failed | Not enabled, bad input or missing requirement | Cancelled |
 | `mock` | | Could not start | |
 | `scaffold` | Something exists, or `init` or a command failed | Bad input | Cancelled |

@@ -47,6 +47,18 @@ When to use it: when a change touches authentication, sensitive data, external i
 - [ ] Each component only has the permissions it uses
 - [ ] Administration functions are separated and protected
 
+## Priority <!-- section: priority -->
+
+- [ ] Every threat has an impact and a likelihood (high, medium or low)
+- [ ] Those with high impact and likelihood are mitigated before release
+
+## By what is touched <!-- section: domains -->
+
+- [ ] API: nobody can read or change another user's resource by changing an identifier; CORS and rate limits reviewed
+- [ ] Frontend: user content is escaped, there is CSRF protection and no secret reaches the browser
+- [ ] Cloud: no wildcard permissions, no public storage and no secrets in visible environment variables
+- [ ] IoT: no hardcoded credentials on the device, encrypted traffic and verified updates
+
 ## Mitigations and follow-up <!-- section: mitigations -->
 
 - [ ] Each threat has a mitigation, or an accepted risk with who accepts it

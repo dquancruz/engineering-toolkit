@@ -1,0 +1,47 @@
+{
+  "lang": "en",
+  "paths": {
+    "adrDir": "docs/adr",
+    "adrTemplate": "docs/adr/0000-template.md",
+    "log": "LOG.md",
+    "claude": "CLAUDE.md",
+    "agents": "AGENTS.md",
+    "glossary": "docs/glossary.md",
+    "pending": "docs/pending.md",
+    "design": "docs/current-design.md",
+    "decisions": "docs/DECISIONS.md"
+  },
+  "sources": {
+    "doc": "docs/sources.md"
+  },
+  "legacy": {
+    "rulesDir": "docs/rules",
+    "testsDir": "docs/acceptance",
+    "defectsDir": "docs/defects",
+    "rulesIndex": "docs/RULES.md"
+  },
+  "evidenceRoots": {},
+  "requirements": {
+    "doc": "docs/requirements.md"
+  },
+  "rebuild": {
+    "plan": "docs/rebuild/plan.md",
+    "slicesDir": "docs/rebuild/slices",
+    "testplan": "docs/test-plan.md",
+    "strangler": "docs/rebuild/strangler.md",
+    "dataDir": "docs/rebuild/data"
+  },
+  "protectedBranches": [
+    "main",
+    "master"
+  ],
+  "ai": {
+    "enabled": true,
+    "model": "claude-sonnet-5-5",
+    "language": "auto",
+    "baseBranch": "main"
+  },
+  "branch": {
+    "requireTicket": true
+  }
+}
