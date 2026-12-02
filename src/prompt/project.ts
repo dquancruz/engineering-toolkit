@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadConfig } from "../config.js";
 import { findAdrFile, formatAdrNumber, listAdrs, parseAdrRef } from "../docs/adr.js";
 import { parsePendingEntries } from "../docs/pending.js";
+import { claudeImportsAgents } from "../targets/layout.js";
 import { visibleText } from "../check/text.js";
 import type { Checklist } from "./checklist.js";
 import { UsageError } from "../errors.js";
@@ -63,8 +64,10 @@ export function loadProjectInfo(cwd: string): ProjectInfo | null {
 
   let claude: ProjectInfo["claude"] = null;
   if (paths.claude && fs.existsSync(path.join(cwd, paths.claude))) {
-    const text = fs.readFileSync(path.join(cwd, paths.claude), "utf-8");
-    claude = { file: paths.claude, rules: countRules(text) };
+    // with targets other than Claude Code, CLAUDE.md only imports the document that has the rules
+    const imported = paths.agents !== undefined && claudeImportsAgents(cwd, paths.claude, paths.agents);
+    const file = imported && fs.existsSync(path.join(cwd, paths.agents!)) ? paths.agents! : paths.claude;
+    claude = { file, rules: countRules(fs.readFileSync(path.join(cwd, file), "utf-8")) };
   }
   return { adrs: accepted, pendings, claude, adrDir: paths.adrDir, pendingFile: paths.pending };
 }

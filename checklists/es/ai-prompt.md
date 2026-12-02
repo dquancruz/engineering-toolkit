@@ -176,3 +176,33 @@ Cada tipo de tarea precarga límites y verificación típicos. En `engkit prompt
 
 - Cada hallazgo se puede reproducir o señalar en el código (`git diff` o abrir el archivo)
 - Se indicó qué no se pudo verificar
+
+### Construir y entregar <!-- preset: build -->
+
+#### Límites <!-- limits -->
+
+- Trabaja en tu propio branch; nunca hagas commit ni push a un branch protegido
+- No hagas merge: abre el pull request y detente
+- Deja lo que necesita el siguiente agente en git, no en el chat: commits, la descripción del PR, pendientes (P-xx) y ADR
+- No borres ni debilites pruebas
+
+#### Verificación <!-- verify -->
+
+- Las pruebas pasan en el branch publicado (`npm test` o el comando del proyecto)
+- La descripción del PR dice qué se hizo, cómo se probó y qué no se verificó
+- Cada duda abierta es un pendiente con responsable (`engkit new pendiente`)
+
+### Revisar el trabajo de otro agente <!-- preset: peer-review -->
+
+#### Límites <!-- limits -->
+
+- Solo lectura: no edites, no hagas commit, push ni merge
+- Toma el contexto del pull request, sus commits, los pendientes y los ADR, no de un chat
+- Da archivo y línea de cada hallazgo, todos en una sola revisión
+- Separa lo que bloquea el merge de las sugerencias
+
+#### Verificación <!-- verify -->
+
+- Se leyó el diff completo (`git diff main...HEAD` o `gh pr diff`)
+- Ninguna prueba se borró, se omitió ni se debilitó
+- Dice qué no se pudo verificar
