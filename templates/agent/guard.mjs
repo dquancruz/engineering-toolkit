@@ -1,11 +1,14 @@
 // engkit-guard v3
-// PreToolUse hook for Claude Code, installed by `engkit init --profile agent`.
+// Hook for Claude Code, Cursor and Codex, installed by `engkit init --profile agent`.
 // Do not edit by hand: `engkit init --profile agent --update-guard` replaces it (showing a diff).
 //
-// Reads the hook JSON from stdin and exits with:
+// `--format claude` (default), `--format cursor` or `--format codex` says who calls it.
+// Reads the hook JSON from stdin. For Claude Code it exits with:
 //   0  allowed; or, with a JSON "permissionDecision": "ask" on stdout, the user is asked to confirm
 //      (https://code.claude.com/docs/en/hooks#pretooluse-decision-control)
 //   2  blocked (the reason goes to stderr, Claude Code shows it to the model)
+// Cursor gets a "permission" JSON (https://docs.grok.com/build/agents-window/hooks). Codex has no "ask"
+// (https://learn.chatgpt.com/docs/hooks): there the files in .codex/rules ask, and the hook only blocks.
 // Any internal error also exits with 2 (fail closed).
 //
 // These are guards against accidents, not a security boundary. They do not cover scripts
@@ -411,7 +414,30 @@ function analyzeCommand(command, ctx, depth = 0) {
   for (const inner of nested) analyzeCommand(inner, ctx, depth + 1);
 }
 
+// ---------------------------------------------------------------- patches (Codex apply_patch)
+
+/** The files named by the headers of an `apply_patch` patch. */
+function patchedFiles(patch) {
+  return [...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t\r]*$/gm)].map((m) => m[1]);
+}
+
 // ---------------------------------------------------------------- entry point
+
+const blockSecretPath = (s) => {
+  if (isSecretPath(s)) block(`${JSON.stringify(s)} is an .env file (only .env.example may be read or written)`);
+};
+
+/** Cursor's own events have their fields at the top level instead of `tool_input`. */
+function normalize(input) {
+  const event = input.hook_event_name;
+  if (event === "beforeShellExecution") return { ...input, tool_name: "Shell", tool_input: { command: input.command } };
+  if (event === "beforeReadFile") {
+    const attached = Array.isArray(input.attachments) ? input.attachments.map((a) => a?.file_path) : [];
+    // never the content: it is the file itself
+    return { ...input, tool_name: "Read", tool_input: { paths: [input.file_path, ...attached] } };
+  }
+  return input;
+}
 
 /** Names of the shell tool: Claude Code and Codex send "Bash"; Cursor sends "Shell", also to Claude Code hooks. */
 const SHELL_TOOLS = new Set(["Bash", "Shell"]);
@@ -425,21 +451,23 @@ export function evaluate(input, env) {
   try {
     const toolName = input.tool_name ?? "";
     const toolInput = input.tool_input ?? {};
-    if (SHELL_TOOLS.has(toolName)) {
+    if (toolName === "apply_patch") {
+      const patch = toolInput.command ?? toolInput.input ?? toolInput.patch;
+      if (typeof patch !== "string") block("apply_patch without a readable patch");
+      patchedFiles(patch).forEach(blockSecretPath);
+    } else if (SHELL_TOOLS.has(toolName)) {
       const command = toolInput.command;
       if (typeof command !== "string") return null;
       const ctx = {
         // Cursor also gives the folder of the command itself
-        cwd: path.resolve(input.cwd ?? env.projectDir, typeof toolInput.working_directory === "string" ? toolInput.working_directory : "."),
+        cwd: path.resolve(input.cwd || env.projectDir, typeof toolInput.working_directory === "string" ? toolInput.working_directory : "."),
         protectedBranches: loadProtected(env.projectDir),
         asks: [],
       };
       analyzeCommand(command, ctx); // a block anywhere in the command throws, so it wins over any ask
       if (ctx.asks.length > 0) return { decision: "ask", reason: [...new Set(ctx.asks)].join("; ") };
     } else {
-      for (const s of collectStrings(toolInput)) {
-        if (isSecretPath(s)) block(`${JSON.stringify(s)} is an .env file (only .env.example may be read or written)`);
-      }
+      collectStrings(toolInput).forEach(blockSecretPath);
     }
     return null;
   } catch (e) {
@@ -453,21 +481,19 @@ function readStdin() {
   return fs.readFileSync(0, "utf-8");
 }
 
-function main() {
-  let result;
-  try {
-    const input = JSON.parse(readStdin());
-    const projectDir = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-    result = evaluate(input, { projectDir });
-  } catch (e) {
-    const reason = `engkit-guard could not read its input (${e instanceof Error ? e.message : String(e)}); blocking to be safe`;
-    result = { decision: "block", reason };
+/** What to write and the exit code, in the form each tool understands. */
+export function respond(format, result) {
+  const blocked = result?.decision === "block";
+  const asked = result?.decision === "ask";
+  if (blocked) return { code: 2, stderr: `engkit-guard: blocked. ${result.reason}\n` };
+  if (format === "cursor") {
+    const message = asked ? `engkit-guard: ${result.reason}. Confirm to run it.` : null;
+    // Cursor blocks a permission hook that answers with anything but this shape
+    const output = asked ? { permission: "ask", user_message: message, agent_message: message } : { permission: "allow" };
+    return { code: 0, stdout: JSON.stringify(output) + "\n" };
   }
-  if (result?.decision === "block") {
-    process.stderr.write(`engkit-guard: blocked. ${result.reason}\n`);
-    process.exit(2);
-  }
-  if (result?.decision === "ask") {
+  // Codex does not support "ask": its rules ask for those commands
+  if (asked && format !== "codex") {
     const output = {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -475,9 +501,27 @@ function main() {
         permissionDecisionReason: `engkit-guard: ${result.reason}. Confirm to run it.`,
       },
     };
-    fs.writeSync(1, JSON.stringify(output) + "\n"); // synchronous: the process exits right after
+    return { code: 0, stdout: JSON.stringify(output) + "\n" };
   }
-  process.exit(0);
+  return { code: 0 };
+}
+
+export function main(format = "claude", projectRoot = undefined) {
+  let result;
+  try {
+    const input = normalize(JSON.parse(readStdin()));
+    const projectDir =
+      projectRoot || process.env.CURSOR_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || input.workspace_roots?.[0] || input.cwd || process.cwd();
+    result = evaluate(input, { projectDir });
+  } catch (e) {
+    const reason = `engkit-guard could not read its input (${e instanceof Error ? e.message : String(e)}); blocking to be safe`;
+    result = { decision: "block", reason };
+  }
+  const answer = respond(format, result);
+  // synchronous: the process exits right after
+  if (answer.stderr) fs.writeSync(2, answer.stderr);
+  if (answer.stdout) fs.writeSync(1, answer.stdout);
+  process.exit(answer.code);
 }
 
 let invoked = false;
@@ -486,4 +530,7 @@ try {
 } catch {
   invoked = false;
 }
-if (invoked) main();
+if (invoked) {
+  const at = process.argv.indexOf("--format");
+  main(at === -1 ? "claude" : process.argv[at + 1]);
+}

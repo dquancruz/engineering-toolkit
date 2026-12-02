@@ -1,0 +1,43 @@
+# engkit rules for Codex: ask before git commands that discard work. Installed by
+# `engkit init --profile agent --target codex`; `--update-guard` replaces it (showing a diff).
+# Codex rules are experimental: https://learn.chatgpt.com/docs/agent-configuration/rules
+# They match the start of the command, so forms such as `git -C dir reset --hard` are NOT covered.
+
+prefix_rule(
+    pattern = ["git", "clean", ["-f", "-d", "-x", "-X", "-fd", "-df", "-fx", "-xf", "-fdx", "-xdf", "-dfx", "--force"]],
+    decision = "prompt",
+    justification = "git clean deletes untracked files",
+    match = ["git clean -fd"],
+    not_match = ["git clean -n"],
+)
+
+prefix_rule(
+    pattern = ["git", "reset", "--hard"],
+    decision = "prompt",
+    justification = "git reset --hard discards uncommitted changes",
+    match = ["git reset --hard HEAD~1"],
+    not_match = ["git reset --soft HEAD~1"],
+)
+
+prefix_rule(
+    pattern = ["git", ["checkout", "restore"], "."],
+    decision = "prompt",
+    justification = "discards the uncommitted changes of the whole tree",
+    match = ["git checkout .", "git restore ."],
+    not_match = ["git checkout main"],
+)
+
+prefix_rule(
+    pattern = ["git", "checkout", "--", "."],
+    decision = "prompt",
+    justification = "discards the uncommitted changes of the whole tree",
+    match = ["git checkout -- ."],
+)
+
+prefix_rule(
+    pattern = ["git", "stash", ["drop", "clear"]],
+    decision = "prompt",
+    justification = "deletes stashed changes",
+    match = ["git stash drop"],
+    not_match = ["git stash pop"],
+)

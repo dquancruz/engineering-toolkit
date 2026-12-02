@@ -51,7 +51,7 @@ describe("checklists/<lang>/ai-prompt.md (single source)", () => {
     for (const lang of LANGS) {
       const text = fs.readFileSync(path.join(checklistsRoot(), lang, "ai-prompt.md"), "utf-8");
       const comments = [...text.matchAll(/<!--(.*?)-->/g)].map((m) => m[1]!.trim());
-      expect(comments.every((c) => /^(element|preset): \w+$|^(limits|verify)$/.test(c)), lang).toBe(true);
+      expect(comments.every((c) => /^(element|preset): [\w-]+$|^(limits|verify)$/.test(c)), lang).toBe(true);
       // consecutive label lines must be separated by a blank line or they merge into one paragraph
       expect(/^\*\*[^\n]+\n\*\*/m.test(text), lang).toBe(false);
     }

@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_PROTECTED_BRANCHES, loadConfig } from "../config.js";
+import { DEFAULT_PROTECTED_BRANCHES, loadConfig, targetsOf, type Target } from "../config.js";
+import { templatesRoot } from "../i18n/index.js";
+import { CODEX_HOOKS_FILE, CODEX_RULES_FILE, CODEX_TRUST_NOTE, CURSOR_EVENTS, CURSOR_HOOKS_FILE, codexCommand, cursorCommand, isCursorGuard } from "../targets/hooks.js";
+import { guardFileFor } from "../targets/layout.js";
 import { matchesBranch } from "../git/branches.js";
 import { ASK_RULES, DENY_RULES, GUARD_FILE, SETTINGS_FILE, isGuardGroup } from "./merge.js";
 
@@ -190,16 +193,52 @@ function outcome(status: number | null, stdout: string, stderr: string): Case["e
 
 // ---------------------------------------------------------------- the check
 
+const adder = (items: Item[]) => (group: Item["group"], name: string, status: Status, detail?: string) =>
+  void items.push({ group, name, status, ...(detail !== undefined ? { detail } : {}) });
+
+/** Runs `body` with throwaway repositories, one per branch. */
+function withSandboxes(cwd: string, body: (sandboxFor: (repo: Repo) => string, cases: Case[]) => void): void {
+  const protectedBranches = loadConfig(cwd).protectedBranches;
+  const effective = protectedBranches ?? DEFAULT_PROTECTED_BRANCHES;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "engkit-guards-"));
+  try {
+    const sandboxes = new Map<string, string>();
+    const sandboxFor = (repo: Repo): string => {
+      const branch = repo === "main" ? "main" : repo === "feature" || repo === "none" ? "feature/engkit-guard-test" : repo.branch;
+      let dir = sandboxes.get(branch);
+      if (!dir) {
+        dir = makeSandbox(base, `repo-${sandboxes.size}`, branch, protectedBranches);
+        sandboxes.set(branch, dir);
+      }
+      return dir;
+    };
+
+    const cases = CASES.filter((c) => c.needs === undefined || matchesBranch(c.needs, effective));
+    // Patterns beyond the defaults (e.g. release/*): committing on a matching branch must be blocked.
+    for (const pattern of effective) {
+      if (DEFAULT_PROTECTED_BRANCHES.includes(pattern)) continue;
+      const branch = sampleBranch(pattern);
+      cases.push(bash(`git commit on protected branch ${branch} (${pattern})`, 'git commit -m "change"', "block", { branch }));
+      cases.push(bash(`git push origin ${branch} (${pattern})`, `git push origin ${branch}`, "block"));
+    }
+    body(sandboxFor, cases);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+}
+
+const verbOf = (expect: Case["expect"]) => (expect === "block" ? "blocks" : expect === "ask" ? "asks" : "allows");
+const failure = (status: number | null, stderr: string) => `exit ${status ?? "none"}${stderr ? `: ${stderr}` : ""}`;
+
 /**
  * Checks that the guards are installed and that the configured hook blocks what it should.
  * The hook is started like Claude Code starts it (command + args, JSON on stdin), but with a throwaway
  * git repository as working directory, so no real project state is touched.
  * It cannot test Claude Code's own permission engine: only that the deny rules are present.
  */
-export function testGuards(cwd: string): GuardsReport {
+function testClaude(cwd: string, targets: Target[]): GuardsReport {
   const items: Item[] = [];
-  const add = (group: Item["group"], name: string, status: Status, detail?: string) =>
-    items.push({ group, name, status, ...(detail !== undefined ? { detail } : {}) });
+  const add = adder(items);
 
   const settingsFile = path.join(cwd, SETTINGS_FILE);
   if (!fs.existsSync(settingsFile)) {
@@ -266,33 +305,7 @@ export function testGuards(cwd: string): GuardsReport {
     return { code: 1, items };
   }
 
-  // Throwaway repositories: one on main, one on a working branch, plus one per extra protected pattern.
-  const config = loadConfig(cwd);
-  const protectedBranches = config.protectedBranches;
-  const effective = protectedBranches ?? DEFAULT_PROTECTED_BRANCHES;
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "engkit-guards-"));
-  try {
-    const sandboxes = new Map<string, string>();
-    const sandboxFor = (repo: Repo): string => {
-      const branch = repo === "main" ? "main" : repo === "feature" || repo === "none" ? "feature/engkit-guard-test" : repo.branch;
-      const key = branch;
-      let dir = sandboxes.get(key);
-      if (!dir) {
-        dir = makeSandbox(base, `repo-${sandboxes.size}`, branch, protectedBranches);
-        sandboxes.set(key, dir);
-      }
-      return dir;
-    };
-
-    const cases = CASES.filter((c) => c.needs === undefined || matchesBranch(c.needs, effective));
-    // Patterns beyond the defaults (e.g. release/*): committing on a matching branch must be blocked.
-    for (const pattern of effective) {
-      if (DEFAULT_PROTECTED_BRANCHES.includes(pattern)) continue;
-      const branch = sampleBranch(pattern);
-      cases.push(bash(`git commit on protected branch ${branch} (${pattern})`, 'git commit -m "change"', "block", { branch }));
-      cases.push(bash(`git push origin ${branch} (${pattern})`, `git push origin ${branch}`, "block"));
-    }
-
+  withSandboxes(cwd, (sandboxFor, cases) => {
     const args = ((hook["args"] as unknown[]) ?? []).map((a) => String(a).replaceAll("${CLAUDE_PROJECT_DIR}", cwd));
     const timeout = typeof hook["timeout"] === "number" ? hook["timeout"] * 1000 : 15_000;
 
@@ -302,21 +315,159 @@ export function testGuards(cwd: string): GuardsReport {
       const r = run(command, args, { cwd: dir, input: payload, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, timeout });
       const stderr = (r.stderr ?? "").trim();
       const got = outcome(r.status, r.stdout ?? "", stderr);
-      const verb = c.expect === "block" ? "blocks" : c.expect === "ask" ? "asks" : "allows";
+      const verb = verbOf(c.expect);
       if (got === c.expect) {
         add("guard", `${verb}: ${c.name}`, "pass");
       } else {
         const wanted = { block: "exit 2 with a reason", ask: 'exit 0 with permissionDecision "ask"', allow: "exit 0 with no decision" }[c.expect];
         const outdated = (c.expect === "ask" || c.tool === "Shell") && got === "allow" ? ' (an older guard? run "engkit init --profile agent --update-guard")' : "";
-        // a guard from before 0.13.0 is still right for Claude Code, which never sends "Shell": only warn
-        add("guard", `${verb}: ${c.name}`, c.tool === "Shell" ? "warn" : "fail", `expected ${wanted}, got exit ${r.status ?? "none"}${stderr ? `: ${stderr}` : ""}${outdated}`);
+        // a guard from before 0.13.0 is still right for Claude Code, which never sends "Shell": only warn,
+        // unless the project says it uses Cursor
+        const status = c.tool === "Shell" && !targets.includes("cursor") ? "warn" : "fail";
+        add("guard", `${verb}: ${c.name}`, status, `expected ${wanted}, got ${failure(r.status, stderr)}${outdated}`);
       }
     }
-  } finally {
-    fs.rmSync(base, { recursive: true, force: true });
-  }
+  });
 
   return { code: items.some((i) => i.status === "fail") ? 1 : 0, items };
+}
+
+// ---------------------------------------------------------------- Cursor and Codex
+
+const INSTALL = 'Run "engkit init --profile agent".';
+
+function readJson(file: string): Record<string, any> | null {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, any>;
+  } catch {
+    return null;
+  }
+}
+
+/** A case as one of Cursor's events. */
+function cursorPayload(c: Case, cwd: string): Record<string, unknown> {
+  if (c.tool === "Bash") return { hook_event_name: "beforeShellExecution", command: c.input["command"], cwd };
+  if (c.tool === "Read") return { hook_event_name: "beforeReadFile", file_path: c.input["file_path"], content: "x", workspace_roots: [cwd] };
+  return { hook_event_name: "preToolUse", tool_name: c.tool, tool_input: c.input, cwd };
+}
+
+function cursorOutcome(status: number | null, stdout: string, stderr: string): Case["expect"] | null {
+  if (status === 2) return stderr !== "" ? "block" : null;
+  if (status !== 0) return null;
+  try {
+    const { permission } = JSON.parse(stdout) as { permission?: unknown };
+    return permission === "allow" || permission === "ask" ? permission : null;
+  } catch {
+    return null;
+  }
+}
+
+function testCursor(cwd: string, targets: Target[]): GuardsReport {
+  const items: Item[] = [];
+  const add = adder(items);
+  const guard = guardFileFor(targets);
+  const hooks = readJson(path.join(cwd, CURSOR_HOOKS_FILE))?.["hooks"] as Record<string, unknown[]> | undefined;
+  const entries = CURSOR_EVENTS.map(({ event }) => ({ event, entry: hooks?.[event]?.find(isCursorGuard) as Record<string, unknown> | undefined }));
+  if (entries.some((e) => !e.entry)) {
+    add("setup", `cursor: ${CURSOR_HOOKS_FILE}`, "fail", `engkit-guard hooks not found. ${INSTALL}`);
+    return { code: 2, items };
+  }
+  for (const { event, entry } of entries) {
+    const ok = entry!["command"] === cursorCommand(guard) && entry!["failClosed"] === true;
+    add("setup", `cursor: ${event} hook`, ok ? "pass" : "fail", ok ? undefined : `it must run "${cursorCommand(guard)}" with "failClosed": true. ${INSTALL}`);
+  }
+  const script = path.resolve(cwd, guard);
+  if (!fs.existsSync(script)) {
+    add("setup", `cursor: ${guard}`, "fail", "script not found");
+    return { code: 1, items };
+  }
+
+  withSandboxes(cwd, (sandboxFor, cases) => {
+    for (const c of cases.filter((x) => x.tool !== "Shell" && x.tool !== "Grep")) {
+      const dir = sandboxFor(c.repo);
+      const r = run("node", [script, "--format", "cursor"], {
+        cwd: dir,
+        input: JSON.stringify(cursorPayload(c, dir)),
+        env: { ...process.env, CURSOR_PROJECT_DIR: dir },
+      });
+      const stderr = (r.stderr ?? "").trim();
+      const ok = cursorOutcome(r.status, r.stdout ?? "", stderr) === c.expect;
+      add("guard", `cursor ${verbOf(c.expect)}: ${c.name}`, ok ? "pass" : "fail", ok ? undefined : `got ${failure(r.status, stderr)}`);
+    }
+  });
+  add("setup", "cursor: live behaviour", "warn", "engkit cannot start Cursor: check once that it runs these hooks.");
+  return { code: items.some((i) => i.status === "fail") ? 1 : 0, items };
+}
+
+const patch = (name: string, text: string, expect: "block" | "allow"): Case => ({
+  name,
+  tool: "apply_patch",
+  input: { command: `*** Begin Patch\n${text}\n*** End Patch\n` },
+  expect,
+  repo: "none",
+});
+
+const PATCHES: Case[] = [
+  patch("patch that adds .env", "*** Add File: .env\n+X=1", "block"),
+  patch("patch that updates a nested .env.local", "*** Update File: app/.env.local\n@@\n-A=1\n+A=2", "block"),
+  patch("patch that moves a file to .env", "*** Update File: a.txt\n*** Move to: .env", "block"),
+  patch("patch whose content mentions .env", "*** Add File: README.md\n+Copy .env.example to .env", "allow"),
+];
+
+function testCodex(cwd: string, targets: Target[]): GuardsReport {
+  const items: Item[] = [];
+  const add = adder(items);
+  const guard = guardFileFor(targets);
+  const pre = readJson(path.join(cwd, CODEX_HOOKS_FILE))?.["hooks"]?.["PreToolUse"] as unknown[] | undefined;
+  const group = pre?.find(isGuardGroup) as { hooks: Record<string, unknown>[] } | undefined;
+  if (!group) {
+    add("setup", `codex: ${CODEX_HOOKS_FILE}`, "fail", `engkit-guard hook not found. ${INSTALL}`);
+    return { code: 2, items };
+  }
+  const command = String(group.hooks[0]?.["command"] ?? "");
+  const current = command === codexCommand(guard);
+  add("setup", "codex: PreToolUse hook", current ? "pass" : "fail", current ? undefined : `the command differs from the one engkit installs. ${INSTALL}`);
+
+  const rules = path.join(cwd, CODEX_RULES_FILE);
+  if (!fs.existsSync(rules)) add("setup", `codex: ${CODEX_RULES_FILE}`, "fail", `not found: nothing asks before git commands that discard work. ${INSTALL}`);
+  else {
+    const lf = (f: string) => fs.readFileSync(f, "utf-8").replace(/\r\n/g, "\n");
+    const same = lf(rules) === lf(path.join(templatesRoot(), "agent", "codex.rules"));
+    add("setup", `codex: ${CODEX_RULES_FILE}`, same ? "pass" : "warn", same ? undefined : "it differs from the shipped file; engkit did not check it");
+  }
+
+  const script = path.join(cwd, guard);
+  if (!fs.existsSync(script)) {
+    add("setup", `codex: ${guard}`, "fail", "script not found");
+    return { code: 1, items };
+  }
+
+  withSandboxes(cwd, (sandboxFor, cases) => {
+    const all = [...cases.filter((c) => c.tool === "Bash"), ...PATCHES];
+    for (const c of all) {
+      const dir = sandboxFor(c.repo);
+      // the command finds the guard from the root of the repository it runs in
+      fs.mkdirSync(path.dirname(path.join(dir, guard)), { recursive: true });
+      fs.copyFileSync(script, path.join(dir, guard));
+      const input = JSON.stringify({ hook_event_name: "PreToolUse", tool_name: c.tool, tool_input: c.input, cwd: dir });
+      const r = spawnSync(codexCommand(guard), { shell: true, cwd: dir, input, encoding: "utf-8", timeout: 15_000, windowsHide: true });
+      const stderr = (r.stderr ?? "").trim();
+      // Codex has no "ask": the hook lets those through and the rules ask
+      const expected = c.expect === "ask" ? "allow" : c.expect;
+      const ok = outcome(r.status, r.stdout ?? "", stderr) === expected;
+      add("guard", `codex ${verbOf(expected)}: ${c.name}`, ok ? "pass" : "fail", ok ? undefined : `got ${failure(r.status, stderr)}`);
+    }
+  });
+  add("setup", "codex: trust", "warn", CODEX_TRUST_NOTE);
+  return { code: items.some((i) => i.status === "fail") ? 1 : 0, items };
+}
+
+/** Checks the guards of every target of the project. */
+export function testGuards(cwd: string): GuardsReport {
+  const targets = targetsOf(loadConfig(cwd));
+  const checks = { claude: testClaude, cursor: testCursor, codex: testCodex };
+  const reports = targets.map((t) => checks[t](cwd, targets));
+  return { code: Math.max(...reports.map((r) => r.code)) as 0 | 1 | 2, items: reports.flatMap((r) => r.items) };
 }
 
 export function formatGuardsReport(report: GuardsReport): string {
@@ -327,7 +478,7 @@ export function formatGuardsReport(report: GuardsReport): string {
   const passed = report.items.filter((i) => i.status === "pass").length;
   lines.push("", `${passed} passed, ${failed} failed, ${warned} warnings.`);
   lines.push(
-    "Note: this checks the hook and that the deny and ask rules are present. It cannot test Claude Code's own permission engine; use a live check for that."
+    "Note: this checks the hooks and that the deny and ask rules are present. It cannot test the permission engine or the hook support of each tool; use a live check for that."
   );
   return lines.join("\n");
 }

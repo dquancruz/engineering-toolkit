@@ -1,17 +1,22 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, DEFAULT_PROTECTED_BRANCHES, loadConfig, updateConfigFile } from "../config.js";
-import { DEFAULT_PATHS, relativeLink, type DocPaths } from "../docs/files.js";
-import { render } from "../docs/render.js";
+import { CONFIG_FILE, DEFAULT_PROTECTED_BRANCHES, loadConfig, targetsOf, updateConfigFile, type Target } from "../config.js";
+import { DEFAULT_PATHS, type DocPaths } from "../docs/files.js";
 import { templatesRoot, type Lang, readTemplate } from "../i18n/index.js";
+import { CODEX_HOOKS_FILE, CODEX_RULES_FILE, CODEX_TRUST_NOTE, CURSOR_HOOKS_FILE, mergeCodexHooks, mergeCursorHooks } from "../targets/hooks.js";
+import { guardFileFor, rulesDoc } from "../targets/layout.js";
+import { SKILLS_DIR, agentMarkdown } from "../targets/sync.js";
 import { unifiedDiff } from "./diff.js";
-import { GUARD_FILE, SETTINGS_FILE, mergeSettings, SettingsError } from "./merge.js";
+import { SETTINGS_FILE, mergeSettings, type MergeResult } from "./merge.js";
+import { UsageError } from "../errors.js";
 
 export const AGENT_CHOICES = ["reviewer", "builder", "both"] as const;
 export type AgentChoice = (typeof AGENT_CHOICES)[number];
 
 export interface AgentInstallOptions {
   cwd?: string;
+  /** Default: the targets of `.engkit.json` (claude). */
+  targets?: Target[];
   agent?: AgentChoice;
   /** Write without asking. */
   yes?: boolean;
@@ -34,15 +39,23 @@ export interface AgentInstallResult {
   updated: string[];
 }
 
-const SNIPPET: Record<Lang, string> = {
-  es: `Sugerencia para la sección de restricciones de CLAUDE.md (engkit no edita ese archivo):
+const snippet = (lang: Lang, doc: string) => `${SNIPPET[lang][0]} ${doc} ${SNIPPET[lang][1]}`;
+
+const SNIPPET: Record<Lang, [string, string]> = {
+  es: [
+    "Sugerencia para la sección de restricciones de",
+    `(engkit no edita ese archivo):
   - No hacer force push ni commits o push directos a las ramas protegidas.
   - No leer ni escribir archivos .env* (salvo .env.example).
   - No usar rm -rf.`,
-  en: `Suggestion for the constraints section of CLAUDE.md (engkit does not edit that file):
+  ],
+  en: [
+    "Suggestion for the constraints section of",
+    `(engkit does not edit that file):
   - No force push, and no direct commits or pushes to protected branches.
   - Do not read or write .env* files (except .env.example).
   - Do not use rm -rf.`,
+  ],
 };
 
 async function defaultConfirm(message: string): Promise<boolean> {
@@ -50,7 +63,10 @@ async function defaultConfirm(message: string): Promise<boolean> {
   return clackAsker().confirm({ message, initialValue: false });
 }
 
-/** Installs the agent profile: subagents, the guard script and the merged `.claude/settings.json`. */
+/**
+ * Installs the agent profile for each target: subagents, one copy of the guard script and the hook settings of
+ * every tool. The Codex subagents are generated afterwards by `engkit sync`.
+ */
 export async function installAgentProfile(lang: Lang, options: AgentInstallOptions = {}): Promise<AgentInstallResult> {
   const cwd = options.cwd ?? process.cwd();
   const out = options.out ?? ((l: string) => console.log(l));
@@ -62,6 +78,8 @@ export async function installAgentProfile(lang: Lang, options: AgentInstallOptio
 
   const existing = loadConfig(cwd);
   const paths = { ...DEFAULT_PATHS[lang], ...existing.paths } as DocPaths;
+  const targets = options.targets ?? targetsOf(existing);
+  const guardFile = guardFileFor(targets);
 
   // .engkit.json: make the protected branches visible and editable.
   if (!dryRun) {
@@ -77,112 +95,132 @@ export async function installAgentProfile(lang: Lang, options: AgentInstallOptio
   }
 
   const note = (verb: string, file: string) => out(`${dryRun ? "would " : ""}${verb}  ${file}`);
-
-  // 1. subagents (never overwritten)
-  const names = choice === "both" ? (["reviewer", "builder"] as const) : ([choice] as const);
-  for (const name of names) {
-    const file = `.claude/agents/${name}.md`;
+  const read = (file: string) => (fs.existsSync(path.join(cwd, file)) ? fs.readFileSync(path.join(cwd, file), "utf-8") : null);
+  const write = (file: string, content: string) => {
     const abs = path.join(cwd, file);
-    if (fs.existsSync(abs)) {
-      result.skipped.push(file);
-      out(`skipped  ${file} (already exists)`);
-      continue;
-    }
-    const content = render(readTemplate(lang, `agent-${name}.md`), {
-      claude_link: relativeLink(file, paths.claude),
-      decisions_link: relativeLink(file, paths.decisions),
-    });
-    note("create", file);
-    if (!dryRun) {
-      fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.writeFileSync(abs, content, "utf-8");
-    }
-    result.created.push(file);
-  }
-
+    const tmp = `${abs}.engkit-tmp`;
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(tmp, content, "utf-8");
+    fs.renameSync(tmp, abs);
+  };
   const ask = async (message: string): Promise<boolean | null> => {
     if (options.yes) return true;
     if (!interactive) return null;
     return confirm(message);
   };
 
-  // 2. guard script
-  const shipped = fs.readFileSync(path.join(templatesRoot(), "agent", "guard.mjs"), "utf-8");
-  const guardAbs = path.join(cwd, GUARD_FILE);
-  if (!fs.existsSync(guardAbs)) {
-    note("create", GUARD_FILE);
-    if (!dryRun) {
-      fs.mkdirSync(path.dirname(guardAbs), { recursive: true });
-      fs.writeFileSync(guardAbs, shipped, "utf-8");
+  /** A file of the user's project: never overwritten. */
+  const create = (file: string, content: string) => {
+    if (fs.existsSync(path.join(cwd, file))) {
+      result.skipped.push(file);
+      out(`skipped  ${file} (already exists)`);
+      return;
     }
-    result.created.push(GUARD_FILE);
-  } else {
-    const current = fs.readFileSync(guardAbs, "utf-8");
+    note("create", file);
+    if (!dryRun) write(file, content);
+    result.created.push(file);
+  };
+
+  /** A file that engkit ships: replaced only with --update-guard, after its diff. */
+  const shippedFile = async (file: string, shipped: string) => {
+    const current = read(file);
+    if (current === null) return create(file, shipped);
     if (current === shipped) {
-      result.skipped.push(GUARD_FILE);
-      out(`skipped  ${GUARD_FILE} (up to date)`);
+      result.skipped.push(file);
+      out(`skipped  ${file} (up to date)`);
     } else if (!options.updateGuard) {
-      result.skipped.push(GUARD_FILE);
-      out(`skipped  ${GUARD_FILE} (differs from the shipped version; use --update-guard to replace it)`);
+      result.skipped.push(file);
+      out(`skipped  ${file} (differs from the shipped version; use --update-guard to replace it)`);
     } else {
-      out(unifiedDiff(current, shipped, GUARD_FILE));
-      const answer = dryRun ? false : await ask(`Replace ${GUARD_FILE}?`);
+      out(unifiedDiff(current, shipped, file));
+      const answer = dryRun ? false : await ask(`Replace ${file}?`);
       if (answer === true) {
-        fs.writeFileSync(guardAbs, shipped, "utf-8");
-        result.updated.push(GUARD_FILE);
-        out(`updated  ${GUARD_FILE}`);
+        write(file, shipped);
+        result.updated.push(file);
+        out(`updated  ${file}`);
       } else {
-        out(dryRun ? `dry-run: ${GUARD_FILE} not written` : `not written  ${GUARD_FILE}${answer === null ? " (no terminal: use --yes)" : ""}`);
+        out(dryRun ? `dry-run: ${file} not written` : `not written  ${file}${answer === null ? " (no terminal: use --yes)" : ""}`);
         if (answer === null) result.code = 2;
       }
     }
-  }
+  };
 
-  // 3. settings.json, merged
-  const settingsAbs = path.join(cwd, SETTINGS_FILE);
-  const current = fs.existsSync(settingsAbs) ? fs.readFileSync(settingsAbs, "utf-8") : null;
-  let merged;
-  try {
-    merged = mergeSettings(current);
-  } catch (e) {
-    if (e instanceof SettingsError) {
+  /** A settings file shared with the user: merged, showing the diff first. False when it cannot be read. */
+  const merged = async (file: string, merge: (current: string | null) => MergeResult): Promise<boolean> => {
+    const current = read(file);
+    let next: MergeResult;
+    try {
+      next = merge(current);
+    } catch (e) {
+      if (!(e instanceof UsageError)) throw e;
       out(`error: ${e.message}`);
       result.code = 2;
-      return result;
+      return false;
     }
-    throw e;
-  }
-  for (const w of merged.warnings) out(`warning: ${w}`);
-
-  if (!merged.changed) {
-    result.skipped.push(SETTINGS_FILE);
-    out(`skipped  ${SETTINGS_FILE} (guards already present)`);
-  } else {
-    out(unifiedDiff(current ?? "", merged.text, SETTINGS_FILE));
+    for (const w of next.warnings) out(`warning: ${w}`);
+    if (!next.changed) {
+      result.skipped.push(file);
+      out(`skipped  ${file} (guards already present)`);
+      return true;
+    }
+    out(unifiedDiff(current ?? "", next.text, file));
     if (dryRun) {
-      out(`dry-run: ${SETTINGS_FILE} not written`);
+      out(`dry-run: ${file} not written`);
+      return true;
+    }
+    const answer = await ask(`Write these changes to ${file}?`);
+    if (answer === true) {
+      write(file, next.text);
+      (current === null ? result.created : result.updated).push(file);
+      out(`${current === null ? "created" : "updated"}  ${file}`);
+    } else if (answer === null) {
+      out(`not written  ${file}: no terminal to confirm. Run again with --yes to apply the diff above.`);
+      result.code = 2;
     } else {
-      const answer = await ask(`Write these changes to ${SETTINGS_FILE}?`);
-      if (answer === true) {
-        const tmp = `${settingsAbs}.engkit-tmp`;
-        fs.mkdirSync(path.dirname(settingsAbs), { recursive: true });
-        fs.writeFileSync(tmp, merged.text, "utf-8");
-        fs.renameSync(tmp, settingsAbs);
-        (current === null ? result.created : result.updated).push(SETTINGS_FILE);
-        out(`${current === null ? "created" : "updated"}  ${SETTINGS_FILE}`);
-      } else if (answer === null) {
-        out(`not written  ${SETTINGS_FILE}: no terminal to confirm. Run again with --yes to apply the diff above.`);
-        result.code = 2;
-      } else {
-        out(`not written  ${SETTINGS_FILE}: declined.`);
-      }
+      out(`not written  ${file}: declined.`);
+    }
+    return true;
+  };
+
+  // 1. subagents (never overwritten). Cursor reads .claude/agents, so it gets its own only without Claude Code.
+  const names = choice === "both" ? (["reviewer", "builder"] as const) : ([choice] as const);
+  const agentDir = targets.includes("claude") ? ".claude/agents" : targets.includes("cursor") ? ".cursor/agents" : null;
+  if (agentDir !== null) {
+    for (const name of names) {
+      const file = `${agentDir}/${name}.md`;
+      create(file, agentMarkdown(lang, name, file, cwd, paths, targets));
     }
   }
 
-  if (!fs.existsSync(path.join(cwd, paths.claude))) {
-    out(`note: ${paths.claude} not found; the subagents link to it. Run "engkit init" to create the base documents.`);
+  // 2. guard script
+  const shippedRoot = path.join(templatesRoot(), "agent");
+  await shippedFile(guardFile, fs.readFileSync(path.join(shippedRoot, "guard.mjs"), "utf-8"));
+
+  // 3. the hook settings of each tool
+  if (targets.includes("claude") && !(await merged(SETTINGS_FILE, mergeSettings))) return result;
+  if (targets.includes("cursor") && !(await merged(CURSOR_HOOKS_FILE, (c) => mergeCursorHooks(c, guardFile)))) return result;
+  if (targets.includes("codex")) {
+    if (!(await merged(CODEX_HOOKS_FILE, (c) => mergeCodexHooks(c, guardFile)))) return result;
+    await shippedFile(CODEX_RULES_FILE, fs.readFileSync(path.join(shippedRoot, "codex.rules"), "utf-8"));
+  }
+
+  // 4. a skill that every tool can use
+  if (targets.includes("cursor") || targets.includes("codex")) {
+    create(`${SKILLS_DIR}/review-rubric/SKILL.md`, readTemplate(lang, "skill-review.md"));
+  }
+
+  const doc = rulesDoc(cwd, paths, targets);
+  if (!fs.existsSync(path.join(cwd, doc))) {
+    out(`note: ${doc} not found; the subagents link to it. Run "engkit init" to create the base documents.`);
+  }
+  if (targets.includes("codex")) out(`note: ${CODEX_TRUST_NOTE}`);
+  if (targets.includes("cursor") && targets.includes("claude")) {
+    out(
+      "note: Cursor also reads .claude/skills, where each skill has a pointer for Claude Code, so it may list a skill twice " +
+        "(no deduplication is documented)."
+    );
   }
   out("");
-  out(SNIPPET[lang]);
+  out(snippet(lang, path.posix.basename(doc)));
   return result;
 }

@@ -2,7 +2,7 @@
 export const ELEMENT_IDS = ["goal", "context", "material", "limits", "autonomy", "done", "verify", "response"] as const;
 export type ElementId = (typeof ELEMENT_IDS)[number];
 
-export const PRESET_IDS = ["research", "feature", "bugfix", "refactor", "review"] as const;
+export const PRESET_IDS = ["research", "feature", "bugfix", "refactor", "review", "build", "peer-review"] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
 
 /** Checklist the guided mode offers for each preset (never added without asking). */
@@ -12,6 +12,8 @@ export const SUGGESTED_CHECKLIST: Record<PresetId, "code-review" | "definition-o
   bugfix: "definition-of-done",
   refactor: "definition-of-done",
   review: "code-review",
+  build: "definition-of-done",
+  "peer-review": "code-review",
 };
 
 /** Elements whose value is a list of items; the others are free text. */

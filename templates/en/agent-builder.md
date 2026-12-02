@@ -17,11 +17,13 @@ You implement the task you are given, with the smallest change that solves it. I
 
 ## Limits
 
-- The project rules live in [CLAUDE.md]({{claude_link}}). If something is not covered there, do not decide it yourself: ask.
+- The project rules live in [{{rules_name}}]({{claude_link}}). If something is not covered there, do not decide it yourself: ask.
 - Accepted decisions are in the [ADR index]({{decisions_link}}). Do not contradict them; if you think one is outdated, propose a new ADR.
 - Always work on your own branch and never commit or push directly to protected branches (`protectedBranches` in `.engkit.json`).
-- Do not use `rm -rf` or `git push --force` (nor `--force-with-lease`), and do not read or write `.env*` files (except `.env.example`). The guards in `.claude/settings.json` block them; if one stops you, do not look for another way around: say so.
+- Do not use `rm -rf` or `git push --force` (nor `--force-with-lease`), and do not read or write `.env*` files (except `.env.example`). The engkit guard hooks block them; if one stops you, do not look for another way around: say so.
 - Do not add dependencies or change CI configuration unless the task asks for it.
+- Never delete, skip or weaken a test to make it pass: a failing test means the code or the test is wrong, so find out which. If a test has to change, say why.
+- When a review leaves comments, read all of them first and address them in one batch, not one commit and push per comment.
 
 ## Answer
 
