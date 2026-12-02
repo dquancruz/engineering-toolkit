@@ -18,7 +18,7 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 9 | **Mermaid in the web app**: live diagrams with syntax errors, SVG and PNG export, Mermaid code from tables, on its own page | Done |
 | 10 | **AI features**: `engkit ai commit`, `engkit ai pr`, off by default (needs `ANTHROPIC_API_KEY`) | Done |
 | 11 | **The rest**: `engkit mock`, `engkit scaffold` | Done |
-| 12 | **Road to 1.0**: the checklist below | Done |
+| 12 | **Road to 1.0**: the checklist below | In review |
 | 13 | **Claude Code, Cursor and Codex**: `--target`, `engkit sync`, guards for each tool, `codex` provider of `engkit ai`, handoff presets, notes and checklists | In review |
 
 ## Road to 1.0
