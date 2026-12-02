@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { API_KEY_KIND, type PayloadFinding } from "./payload.js";
+import { API_KEY_KIND, OTHER_KEY_KIND, type PayloadFinding } from "./payload.js";
 import { UsageError } from "../errors.js";
 
 export const BASELINE_FILE = ".engkit-secrets-baseline.json";
@@ -24,6 +24,7 @@ export function fingerprint(file: string, rule: string, value: string): string {
 /** Real secrets by definition, and findings outside a file, cannot be accepted. Returns why, or null. */
 export function notAcceptable(finding: PayloadFinding): string | null {
   if (finding.kind === API_KEY_KIND) return "it is the API key in use";
+  if (finding.kind === OTHER_KEY_KIND) return "it is an API key of your environment";
   if (finding.kind === "value from an .env file") return "it is a value of one of your .env files";
   if (finding.file === undefined) return "it is not in the diff of a file";
   return null;

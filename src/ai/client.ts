@@ -8,8 +8,9 @@ export interface AiRequest {
 
 export interface AiReply {
   text: string;
-  inputTokens: number;
-  outputTokens: number;
+  /** Absent when the provider does not report them. */
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 /** A failure whose message is safe to show: it holds no key, request or response text. */
