@@ -3,7 +3,7 @@ import path from "node:path";
 import { docPath, loadConfig } from "../config.js";
 import { resolveOwner, todayISO, type DocOptions } from "../docs/context.js";
 import { formatAdrNumber, nextAdrNumber, slugify } from "../docs/adr.js";
-import { parseFrontmatter, setFrontmatterField } from "../docs/frontmatter.js";
+import { parseFrontmatter, setFrontmatterField, yamlScalar } from "../docs/frontmatter.js";
 import { formatPendingId, nextPendingNumber } from "../docs/pending.js";
 import { readTemplate, type Lang } from "../i18n/index.js";
 import { render } from "../docs/render.js";
@@ -136,4 +136,61 @@ export function runNewPending(title: string | undefined, lang: Lang, options: Ne
   console.log(`added  ${id} to ${file}`);
   if (owner === "TODO") console.log(OWNER_NOTE);
   return id;
+}
+
+export const HLD_RISKS = ["low", "medium", "high"] as const;
+export type HldRisk = (typeof HLD_RISKS)[number];
+export const DEFAULT_HLD_DIR = "docs/hld";
+
+const RISK_LABELS: Record<Lang, Record<HldRisk, string>> = {
+  es: { low: "bajo", medium: "medio", high: "alto" },
+  en: { low: "low", medium: "medium", high: "high" },
+};
+
+export interface NewHldOptions extends DocOptions {
+  /** Risk level; sets the depth of the safeguards (default: medium). */
+  risk?: HldRisk;
+  /** Folder of the new HLD, relative to the project (default: docs/hld). */
+  dir?: string | undefined;
+}
+
+/**
+ * `engkit new hld "<title>"`: creates a high-level design document with `status: draft`.
+ * Needs no initialized project. Never overwrites a file.
+ */
+export function runNewHld(title: string, lang: Lang, options: NewHldOptions = {}): string {
+  const cwd = options.cwd ?? process.cwd();
+  const cleanTitle = title.replace(/\s+/g, " ").trim();
+  const slug = slugify(cleanTitle);
+  if (slug === "") throw new UsageError("The HLD title must contain letters or numbers.");
+
+  const risk = options.risk ?? "medium";
+  if (!(HLD_RISKS as readonly string[]).includes(risk)) {
+    throw new UsageError(`--risk must be one of: ${HLD_RISKS.join(", ")}`);
+  }
+
+  const dir = (options.dir ?? DEFAULT_HLD_DIR).trim().replaceAll("\\", "/");
+  if (dir === "") throw new UsageError("--dir must not be empty.");
+  const file = path.posix.join(dir, `${slug}.md`);
+  const abs = path.resolve(cwd, file);
+  const rel = path.relative(cwd, abs);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) throw new UsageError("--dir must be a folder inside the project.");
+  if (fs.existsSync(abs)) throw new UsageError(`${file} already exists; use another title or --dir.`);
+
+  const date = options.today ?? todayISO();
+  const owner = resolveOwner(options.owner, cwd);
+  const text = render(readTemplate(lang, "hld.md"), {
+    id: `HLD-${slug}`,
+    title: cleanTitle,
+    date,
+    owner_yaml: yamlScalar(owner),
+    risk,
+    risk_label: RISK_LABELS[lang][risk],
+  });
+
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, text, { encoding: "utf-8", flag: "wx" });
+  console.log(`created  ${path.posix.normalize(file)}  (status: draft, risk: ${risk})`);
+  if (owner === "TODO") console.log(OWNER_NOTE);
+  return path.posix.normalize(file);
 }

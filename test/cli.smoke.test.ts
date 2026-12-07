@@ -60,8 +60,8 @@ describe("engkit CLI smoke", () => {
     expect(fs.readdirSync(path.join(dir, "out"))[0]).toMatch(/^oncall_Jane_Doe_/);
   });
 
-  it("has help for init, new adr, new pendiente and index", () => {
-    for (const args of [["init"], ["new", "adr"], ["new", "pendiente"], ["index"]]) {
+  it("has help for init, new adr, new pendiente, new hld and index", () => {
+    for (const args of [["init"], ["new", "adr"], ["new", "pendiente"], ["new", "hld"], ["index"]]) {
       const r = run([...args, "--help"]);
       expect(r.status, args.join(" ")).toBe(0);
       expect(r.stdout).toContain("Usage: engkit");

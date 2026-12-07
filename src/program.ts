@@ -24,7 +24,16 @@ import { runScaffold, type ScaffoldOptions } from "./commands/scaffold.js";
 import { runDataHash, runNewSlice, runTestPlan, type NewSliceOptions, type TestPlanOptions } from "./commands/rebuild.js";
 import { runRequirements, type RequirementsOptions } from "./commands/requirements.js";
 import { PRESET_IDS } from "./prompt/model.js";
-import { PENDING_TYPES, runNewAdr, runNewPending, type PendingType } from "./commands/new.js";
+import {
+  DEFAULT_HLD_DIR,
+  HLD_RISKS,
+  PENDING_TYPES,
+  runNewAdr,
+  runNewHld,
+  runNewPending,
+  type HldRisk,
+  type PendingType,
+} from "./commands/new.js";
 
 const collect = (value: string, previous: string[]) => [...previous, value];
 
@@ -175,6 +184,28 @@ Examples:
     .addHelpText("after", `\nExample:\n  engkit new pendiente "Confirm retention period" --type question --owner "Jane Doe"\n\nExit code: 0 ok, 2 invalid input or project not initialized.`)
     .action((title: string | undefined, opts: { type: PendingType; owner?: string }) => {
       runNewPending(title, ctx.lang, { type: opts.type, owner: opts.owner });
+    });
+
+  create
+    .command("hld")
+    .description("Create a high-level design document (status: draft)")
+    .argument("<title>", "title of the design")
+    .addOption(new Option("--risk <level>", "risk level; sets the depth of the safeguards").choices([...HLD_RISKS]).default("medium"))
+    .option("--dir <folder>", "folder inside the project", DEFAULT_HLD_DIR)
+    .option("--owner <name>", "owner (default: git config user.name, else TODO)")
+    .addHelpText(
+      "after",
+      `
+Does not need "engkit init" and never overwrites a file.
+
+Exit code: 0 ok, 2 invalid input or the file already exists.
+
+Examples:
+  engkit new hld "Plazos de trabajo"                 → docs/hld/plazos-de-trabajo.md
+  engkit new hld "Payments refund flow" --risk high --dir design`
+    )
+    .action((title: string, opts: { risk: HldRisk; dir: string; owner?: string }) => {
+      runNewHld(title, ctx.lang, { risk: opts.risk, dir: opts.dir, owner: opts.owner });
     });
 
   const owner = ["--owner <name>", "owner (default: git config user.name, else TODO)"] as const;

@@ -159,6 +159,17 @@ describe("exit codes: documents", () => {
     ]);
   });
 
+  it("new hld exits 0 without init and 2 for invalid input or an existing file", () => {
+    const empty = folder();
+    expect(run(empty, ["new", "hld", "Refund flow"]).status).toBe(0);
+    expectCodes(empty, 2, [
+      ["new", "hld", "Refund flow"],
+      ["new", "hld", "???"],
+      ["new", "hld", "x", "--risk", "extreme"],
+      ["new", "hld", "x", "--dir", "../outside"],
+    ]);
+  });
+
   it("new adr --supersedes exits 1 when the ADR is not accepted", () => {
     const dir = project();
     expect(run(dir, ["new", "adr", "First"]).status).toBe(0);

@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runIndex } from "../src/commands/index-cmd.js";
 import { runInit } from "../src/commands/init.js";
-import { runNewAdr, runNewPending } from "../src/commands/new.js";
+import { runNewAdr, runNewHld, runNewPending } from "../src/commands/new.js";
 import { loadConfig } from "../src/config.js";
 import { extractTitle, nextAdrNumber, slugify } from "../src/docs/adr.js";
 import { DEFAULT_PATHS, TEMPLATE_DOCS } from "../src/docs/files.js";
@@ -252,6 +252,62 @@ describe("engkit new pendiente", () => {
     init(dir, "en");
     captureConsole(() => runNewPending("Check", "en", { cwd: dir, owner: "Jane Doe", today: TODAY }));
     expect(read(dir, "docs/pending.md")).toContain("describe the item");
+  });
+});
+
+describe("engkit new hld", () => {
+  const hld = (title: string, lang: "es" | "en" = "es", opts: Parameters<typeof runNewHld>[2] = {}) =>
+    captureConsole(() => runNewHld(title, lang, { cwd: dir, owner: "Jane Doe", today: TODAY, ...opts })).result;
+
+  it("creates docs/hld/<slug>.md without init, with draft status and the risk level", () => {
+    const file = hld("Plazos de trabajo: 7 y 14 días", "es", { risk: "high" });
+    expect(file).toBe("docs/hld/plazos-de-trabajo-7-y-14-dias.md");
+    const text = read(dir, file);
+    const fm = parseFrontmatter(text)!;
+    expect(fm.data).toEqual({
+      id: "HLD-plazos-de-trabajo-7-y-14-dias", status: "draft", date: TODAY, owner: "Jane Doe", risk: "high",
+    });
+    expect(text).toContain("# Plazos de trabajo: 7 y 14 días");
+    expect(text).toContain("Nivel de riesgo: **alto**");
+    expect(text).toContain("## 7. Operaciones administrativas y manejo de excepciones");
+    expect(text).toContain("```mermaid");
+    expect(text).not.toMatch(/\{\{\w+\}\}/);
+  });
+
+  it("defaults to medium risk and uses the English template in en", () => {
+    const file = hld("Refund flow", "en");
+    const text = read(dir, file);
+    expect(parseFrontmatter(text)!.data["risk"]).toBe("medium");
+    expect(text).toContain("Risk level: **medium**");
+    expect(text).toContain("## 7. Administrative operations and exception handling");
+  });
+
+  it("honors --dir, never overwrites and stays inside the project", () => {
+    expect(hld("Refund flow", "en", { dir: "design/hld" })).toBe("design/hld/refund-flow.md");
+    const before = read(dir, "design/hld/refund-flow.md");
+    expect(() => hld("Refund flow", "en", { dir: "design/hld" })).toThrow(/already exists/);
+    expect(read(dir, "design/hld/refund-flow.md")).toBe(before);
+    expect(() => hld("x", "en", { dir: "../outside" })).toThrow(/inside the project/);
+    expect(() => hld("x", "en", { dir: path.join(tmpDir(), "abs") })).toThrow(/inside the project/);
+  });
+
+  it("rejects a title without letters or numbers and an unknown risk", () => {
+    expect(() => hld("¡¡!!")).toThrow(/letters or numbers/);
+    expect(() => hld("x", "es", { risk: "extreme" as never })).toThrow(/--risk/);
+  });
+
+  it("quotes an owner that YAML would misread", () => {
+    const file = hld("Owner test", "en", { owner: "Doe: Jane" });
+    expect(parseFrontmatter(read(dir, file))!.data["owner"]).toBe("Doe: Jane");
+  });
+
+  it("ships es and en templates with the same frontmatter keys and sections", () => {
+    const vars = { id: "HLD-x", title: "T", date: TODAY, owner_yaml: "X", risk: "low", risk_label: "low" };
+    const es = render(readTemplate("es", "hld.md"), vars);
+    const en = render(readTemplate("en", "hld.md"), vars);
+    expect(parseFrontmatter(es)!.data).toEqual(parseFrontmatter(en)!.data);
+    const headings = (t: string) => t.match(/^## .*/gm)!.length;
+    expect(headings(es)).toBe(headings(en));
   });
 });
 

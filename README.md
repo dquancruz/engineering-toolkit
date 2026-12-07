@@ -314,6 +314,18 @@ Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pendi
 
 Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 
+### `engkit new hld "<title>" [--risk low|medium|high] [--dir <folder>]`
+
+Creates a high-level design document, e.g. `docs/hld/refund-flow.md`, with `status: draft`. It does not need `engkit init` and never overwrites a file: if the file exists, nothing is written. `--dir` (default `docs/hld`) must be a folder inside the project. `--owner "<name>"` as in `init`.
+
+The template has 14 sections: context and scope, requirements, architecture, data model, interfaces, business rules and configurable policies, **administrative operations and exception handling** (overrides with a role, a reason, limits, approval and audit, and break-glass access), security, audit and observability, resilience, deployment and rollback, testing, risks and decisions, open questions and approvals. It also has a table of diagram conventions (C4, sequence, state and ER diagrams in Mermaid, BPMN 2.0 for business processes with roles and approvals) and an example Mermaid state diagram.
+
+`--risk` (default `medium`) sets how deep the safeguards go: every section is always considered, and one that does not apply gets a line saying why. `low` is an internal tool that is easy to revert; `medium` has business rules that affect users; `high` involves money, personal data, legal compliance or irreversible closures.
+
+Frontmatter: `id` (`HLD-<slug>`), `status` (`draft` \| `review` \| `approved`), `date`, `owner`, `risk` (`low` \| `medium` \| `high`). `engkit check` does not check HLD files.
+
+Exit code: `0` ok, `2` invalid input or the file already exists.
+
 ### `engkit adr accept <ID>`
 
 Moves an ADR from `proposed` to `accepted` and sets its `date` to today. `<ID>` can be `ADR-0003`, `0003` or `3`. It fails if the ADR is not `proposed`, or if its `owner` is `TODO` or empty (`check` would reject it). It regenerates the ADR index.

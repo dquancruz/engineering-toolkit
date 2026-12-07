@@ -14,7 +14,7 @@ The promise is **backward compatibility**: a newer `engkit` of the same major ve
 | Exit codes | The values below |
 | Output for programs | The fields of `check --json`, `env check --json`, `agent test-guards --json`, `testplan --format json` and the report of `jira report`; the rule names of `check`; what the README says goes to stdout (the branch name of `branch`, the text of `prompt` and `ai`) |
 | `.engkit.json`, `.engkit.local.json` | Keys, types, defaults and how relative paths are resolved. Keys that `engkit` does not know at the top level are kept when it rewrites the file |
-| Documents | Frontmatter fields and their allowed values, ID formats (`ADR-0001`, `P-01`, `RN-0001`, `PA-0001`, `D-0001`, `SL-01`, `RNF-01`, `RES-01`, `F-01`, `K-01`, `C-1`, `T-1`), the entry formats of the pending, sources, requirements and risk files, and the `engkit:` markers |
+| Documents | Frontmatter fields and their allowed values, ID formats (`ADR-0001`, `HLD-<slug>`, `P-01`, `RN-0001`, `PA-0001`, `D-0001`, `SL-01`, `RNF-01`, `RES-01`, `F-01`, `K-01`, `C-1`, `T-1`), the entry formats of the pending, sources, requirements and risk files, and the `engkit:` markers |
 | Recorded hashes | How code evidence (`engkit evidence`), data definitions (`engkit data hash`) and secrets baseline fingerprints are computed: recorded values stay valid |
 | Input files | `engkit-template.yaml` and the `{{engkit.name}}` syntax of `scaffold`; the routes file of `mock`; the answers file of `prompt --from`; the files of `requirements --from`; the data results file; the checklist format of `checklists/README.md` |
 | `mock` over HTTP | Which response is chosen, the `Prefer` header, `--validate` answering 400, and the safety rules of the README |
@@ -52,7 +52,7 @@ Every command ends with `2` for an unknown command or option, a missing argument
 | Command | 1 | 2 | 130 |
 |---|---|---|---|
 | `init` | | Invalid `--profile`, `--with` or `settings.json`; no terminal to confirm | Cancelled |
-| `new` | `--supersedes` names an ADR that is not accepted | Invalid input or missing profile | |
+| `new` | `--supersedes` names an ADR that is not accepted | Invalid input, missing profile, or the HLD file already exists | |
 | `adr accept` | The ADR is not proposed or has no owner | Invalid or unknown ID | |
 | `index` | | Project not initialized | |
 | `check` | Errors found | The project cannot be checked | |
