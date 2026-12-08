@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
-import { ANSWER_KEYS, isListElement, isPresetId, normalizeAnswers, type ElementId, type PromptAnswers } from "./model.js";
+import { PRESET_IDS, ANSWER_KEYS, isListElement, isPresetId, normalizeAnswers, type ElementId, type PromptAnswers } from "./model.js";
 import { UsageError } from "../errors.js";
 
 export class AnswersError extends UsageError {}
@@ -28,7 +28,7 @@ export function validateAnswers(data: unknown, source: string): PromptAnswers {
     const value = record[key];
     if (value === undefined || value === null) continue;
     if (key === "preset") {
-      if (!isPresetId(value)) throw new AnswersError(`${source}: "preset" must be one of research, feature, bugfix, refactor, review.`);
+      if (!isPresetId(value)) throw new AnswersError(`${source}: "preset" must be one of ${PRESET_IDS.join(", ")}.`);
       out.preset = value;
     } else if (isListElement(key)) {
       try {

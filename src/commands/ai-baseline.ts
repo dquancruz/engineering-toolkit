@@ -1,6 +1,6 @@
 import { BASELINE_FILE, applyBaseline, entryFor, notAcceptable, readBaseline, writeBaseline, type BaselineEntry } from "../ai/baseline.js";
 import { collectChanges } from "../ai/diff.js";
-import { changeSections, envValues, printable, scanPayload, type PayloadFinding } from "../ai/payload.js";
+import { changeSections, envValues, otherKeys, printable, scanPayload, type PayloadFinding } from "../ai/payload.js";
 import { EXIT_BLOCKED, EXIT_OK, EXIT_USAGE, Stop, withSession, type AiDeps } from "../ai/session.js";
 import type { Lang } from "../i18n/index.js";
 import { scanLines } from "../prompt/secrets.js";
@@ -24,12 +24,12 @@ export async function runAiBaselineAdd(lang: Lang, options: BaselineOptions, dep
     const changes = collectChanges(root, ["--cached"], true);
     const env = envValues(root, session.cwd, changes);
     // the reason is written to a file of the repository
-    if (scanLines([reason], env).length > 0 || (session.apiKey !== undefined && options.reason.includes(session.apiKey))) {
+    if (scanLines([reason], env).length > 0 || [session.apiKey, ...otherKeys(session.env)].some((key) => key !== undefined && options.reason.includes(key))) {
       throw new Stop(EXIT_USAGE, "error: --reason looks like it contains a secret. Describe it without the value.");
     }
 
     const baseline = readBaseline(root);
-    const { rest } = applyBaseline(scanPayload(changeSections(changes), env, session.apiKey), baseline);
+    const { rest } = applyBaseline(scanPayload(changeSections(changes), env, session.apiKey, otherKeys(session.env)), baseline);
     const entries = new Map<string, BaselineEntry>();
     let refused = 0;
     for (const f of rest) {

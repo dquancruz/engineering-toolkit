@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, loadConfig, migrateSourcesConfig, updateConfigFile } from "../config.js";
+import { CONFIG_FILE, loadConfig, migrateSourcesConfig, targetsOf, updateConfigFile, type Target } from "../config.js";
+import { claudeImportsAgents, wantsAgentsPrimary } from "../targets/layout.js";
+import { claudeImport } from "../targets/migrate.js";
+import { runSync } from "./sync.js";
 import { resolveOwner, todayISO, type DocOptions } from "../docs/context.js";
 import { DEFAULT_PATHS, DOC_KEYS, TEMPLATE_DOCS, relativeLink, type DocPaths } from "../docs/files.js";
 import { yamlScalar } from "../docs/frontmatter.js";
@@ -45,6 +48,8 @@ export interface InitOptions extends DocOptions {
   profiles?: Profile[];
   /** Print what would be created and write nothing. */
   dryRun?: boolean;
+  /** `--target`: stored in `.engkit.json`. Without it, what is stored there (claude). */
+  targets?: Target[];
 }
 
 export interface InitProfilesOptions extends InitOptions {
@@ -120,9 +125,20 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
   };
 
   if (!dryRun) fs.mkdirSync(path.join(cwd, paths.adrDir), { recursive: true });
+  const targets = options.targets ?? targetsOf(existing);
+  // with Cursor or Codex, AGENTS.md holds the rules; a CLAUDE.md that is already there is never replaced
+  const agentsPrimary = wantsAgentsPrimary(targets) && !fs.existsSync(path.join(cwd, paths.claude));
   for (const { key, template } of TEMPLATE_DOCS) {
     const file = paths[key];
-    write(file, render(readTemplate(lang, template), templateVars(file, paths, owner, date)));
+    const vars = templateVars(file, paths, owner, date);
+    if (agentsPrimary && key === "claude") write(file, claudeImport(lang, paths, { date, owner_yaml: vars["owner_yaml"]! }));
+    else write(file, render(readTemplate(lang, agentsPrimary && key === "agents" ? "agents-main.md" : template), vars));
+  }
+  if (wantsAgentsPrimary(targets) && !agentsPrimary && !claudeImportsAgents(cwd, paths.claude, paths.agents) && !dryRun) {
+    console.log(
+      `note: the rules are still in ${paths.claude}, and ${paths.agents} points to them. ` +
+        `To make ${paths.agents} the main file: engkit sync --migrate`
+    );
   }
 
   // Generated ADR index (empty at first). Never overwrites an existing one.
@@ -152,13 +168,25 @@ export async function runInitProfiles(lang: Lang, options: InitProfilesOptions =
   if (moved !== null) {
     console.log(`${options.dryRun ? "would " : ""}update  ${CONFIG_FILE}  (moved "legacy.sources" to "sources.doc": ${moved})`);
   }
+  const cwd = options.cwd ?? process.cwd();
+  if (options.targets) {
+    const before = targetsOf(loadConfig(cwd));
+    const removed = before.filter((t) => !options.targets!.includes(t));
+    if (!options.dryRun) updateConfigFile(cwd, (raw) => ({ ...raw, lang: raw["lang"] ?? lang, targets: options.targets }));
+    console.log(`${options.dryRun ? "would " : ""}set  targets: ${options.targets.join(", ")}`);
+    if (removed.length > 0 && loadConfig(cwd).paths) {
+      console.log(`note: removed target(s) ${removed.join(", ")}: their hooks and subagents stay; delete them if you no longer want them.`);
+    }
+  }
   if (profiles.includes("base")) runInit(lang, options);
   if (profiles.includes("legacy")) runInitLegacy(lang, options);
   if (profiles.includes("requirements")) runInitRequirements(lang, options);
   if (profiles.includes("rebuild")) {
     runInitRebuild(lang, { ...options, legacyDone: profiles.includes("legacy"), requirementsDone: profiles.includes("requirements") });
   }
+  let agents: AgentChoice | undefined;
   if (profiles.includes("agent")) {
+    agents = options.agent ?? "both";
     const result = await installAgentProfile(lang, {
       ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
       ...(options.agent !== undefined ? { agent: options.agent } : {}),
@@ -167,8 +195,25 @@ export async function runInitProfiles(lang: Lang, options: InitProfilesOptions =
       ...(options.updateGuard !== undefined ? { updateGuard: options.updateGuard } : {}),
       ...(options.interactive !== undefined ? { interactive: options.interactive } : {}),
       ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+      ...(options.targets !== undefined ? { targets: options.targets } : {}),
     });
     code = result.code;
+  }
+
+  // generated files, only for projects that chose targets: without them everything is as before
+  const targets = options.targets ?? loadConfig(cwd).targets;
+  if (targets && code === 0) {
+    if (options.dryRun) console.log('dry-run: the files generated from sources are not listed; see "engkit sync --dry-run" afterwards');
+    else {
+      const synced = await runSync(lang, {
+        cwd,
+        noTrustNote: profiles.includes("agent"),
+        ...(agents !== undefined ? { agents: agents === "both" ? ["reviewer", "builder"] : [agents] } : {}),
+        ...(options.interactive !== undefined ? { interactive: options.interactive } : {}),
+        ...(options.confirm !== undefined ? { confirm: options.confirm } : {}),
+      });
+      if (synced !== 0) code = 2;
+    }
   }
   return code;
 }

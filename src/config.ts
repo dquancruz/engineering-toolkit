@@ -31,8 +31,28 @@ export interface EngkitConfig {
   rebuild?: RebuildPaths;
   /** `engkit ai`: off unless `enabled` is true. */
   ai?: AiConfig;
+  /** The agent tools engkit writes files for (default: claude). */
+  targets?: Target[];
   /** `engkit scaffold`: where its templates are; relative to the project, absolute or starting with "~". */
   scaffold?: { templatesDir: string };
+}
+
+export const TARGETS = ["claude", "cursor", "codex"] as const;
+export type Target = (typeof TARGETS)[number];
+
+export const AI_PROVIDERS = ["anthropic", "codex"] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
+/** The targets of the project, in a fixed order; without the setting, Claude Code only (as before 0.13.0). */
+export function targetsOf(config: EngkitConfig): Target[] {
+  return config.targets ?? ["claude"];
+}
+
+function validateTargets(value: unknown): Target[] {
+  if (!Array.isArray(value) || value.length === 0 || !value.every((t) => (TARGETS as readonly unknown[]).includes(t))) {
+    throw new UsageError(`Invalid ${CONFIG_FILE}: "targets" must be a non-empty list of: ${TARGETS.join(", ")}`);
+  }
+  return TARGETS.filter((t) => value.includes(t));
 }
 
 export const AI_LANGUAGES = ["auto", "es", "en"] as const;
@@ -40,6 +60,8 @@ export type AiLanguage = (typeof AI_LANGUAGES)[number];
 
 export interface AiConfig {
   enabled: boolean;
+  /** Who writes the text (default: anthropic). */
+  provider?: AiProvider;
   model?: string;
   /** Language of the generated text; "auto" follows the repository's commits. */
   language?: AiLanguage;
@@ -53,7 +75,7 @@ export interface AiConfig {
 
 /** Above this the SDK refuses a non-streaming request. */
 export const MAX_OUTPUT_TOKENS_LIMIT = 16_000;
-const AI_KEYS = ["enabled", "model", "language", "maxDiffChars", "maxOutputTokens", "baseBranch"];
+const AI_KEYS = ["enabled", "provider", "model", "language", "maxDiffChars", "maxOutputTokens", "baseBranch"];
 
 export interface RebuildPaths {
   plan: string;
@@ -211,6 +233,12 @@ function validateAi(value: unknown): AiConfig {
   const { enabled, model, language, maxDiffChars, maxOutputTokens, baseBranch } = raw;
   if (typeof enabled !== "boolean") fail('"ai.enabled" must be true or false');
   const out: AiConfig = { enabled: enabled as boolean };
+  const { provider } = raw;
+  if (provider !== undefined) {
+    if (provider === "cursor") fail('the "cursor" provider is not available yet (see ROADMAP.md of engkit)');
+    if (!(AI_PROVIDERS as readonly unknown[]).includes(provider)) fail(`"ai.provider" must be one of: ${AI_PROVIDERS.join(", ")}`);
+    out.provider = provider as AiProvider;
+  }
   if (model !== undefined) {
     if (typeof model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*$/.test(model)) fail('"ai.model" must be a model ID');
     out.model = model as string;
@@ -351,6 +379,7 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
     config.protectedBranches = protectedBranches as string[];
   }
 
+  if (data["targets"] !== undefined) config.targets = validateTargets(data["targets"]);
   if (data["branch"] !== undefined) config.branch = validateBranch(data["branch"]);
   if (data["ai"] !== undefined) config.ai = validateAi(data["ai"]);
   if (data["scaffold"] !== undefined) config.scaffold = validateScaffold(data["scaffold"]);

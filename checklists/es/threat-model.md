@@ -47,6 +47,18 @@ Cuándo usarlo: cuando un cambio toca autenticación, datos sensibles, entradas 
 - [ ] Cada componente tiene solo los permisos que usa
 - [ ] Las funciones de administración están separadas y protegidas
 
+## Prioridad <!-- section: priority -->
+
+- [ ] Cada amenaza tiene impacto y probabilidad (alto, medio o bajo)
+- [ ] Las de impacto y probabilidad altos se mitigan antes de publicar
+
+## Según lo que se toca <!-- section: domains -->
+
+- [ ] API: no se puede leer ni cambiar el recurso de otro cambiando un identificador; CORS y límites de frecuencia revisados
+- [ ] Frontend: contenido del usuario escapado, protección CSRF y ningún secreto en lo que recibe el navegador
+- [ ] Nube: sin comodines en permisos, sin almacenamiento público y sin secretos en variables de entorno visibles
+- [ ] IoT: sin credenciales fijas en el dispositivo, tráfico cifrado y actualizaciones verificadas
+
 ## Mitigaciones y seguimiento <!-- section: mitigations -->
 
 - [ ] Cada amenaza tiene mitigación, o riesgo aceptado con quién lo acepta

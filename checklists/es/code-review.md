@@ -15,6 +15,10 @@ Cuándo usarlo: antes de aprobar un pull request. Revisa la parte común y la de
 - [ ] Los errores se manejan y los mensajes ayudan a entender el fallo
 - [ ] Los nombres y el estilo siguen las convenciones del proyecto
 - [ ] CI está en verde
+- [ ] No repite algo que ya existe: se buscó en el repositorio antes de escribirlo
+- [ ] Se sabe qué crece con los datos o el tráfico: no hay consultas en bucles, listas sin límite ni llamadas sin timeout
+- [ ] Ninguna prueba se borró, se omitió ni se debilitó para que pase
+- [ ] Los comentarios de la revisión se atienden juntos, no uno por commit
 
 ## Feature <!-- section: feature -->
 

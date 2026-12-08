@@ -4,11 +4,12 @@ import type { Lang } from "../i18n/index.js";
 import { PromptCancelled, clackAsker, type Asker } from "../prompt/asker.js";
 import type { EnvValue } from "../prompt/secrets.js";
 import { createAnthropicClient } from "./anthropic.js";
+import { checkCodex, createCodexClient, runCodex, type CliRunner } from "./codex.js";
 import { BASELINE_FILE, BaselineError, applyBaseline, notAcceptable, readBaseline } from "./baseline.js";
-import { AiError, DEFAULT_BASE_URL, DEFAULT_MODEL, type ClientFactory } from "./client.js";
+import { AiError, DEFAULT_BASE_URL, DEFAULT_MODEL, type AiReply, type ClientFactory } from "./client.js";
 import { CollectError, type Changes } from "./diff.js";
 import { cleanAnswer } from "./output.js";
-import { printable, renderPayload, scanPayload, type Section } from "./payload.js";
+import { otherKeys, printable, renderPayload, scanPayload, type Section } from "./payload.js";
 
 export const EXIT_OK = 0;
 export const EXIT_BLOCKED = 1;
@@ -35,6 +36,8 @@ export interface AiDeps {
   out?: (text: string) => void;
   err?: (text: string) => void;
   createClient?: ClientFactory;
+  /** Runs the Codex CLI (tests pass a fake). */
+  codex?: CliRunner;
 }
 
 /** Ends the command with a message and an exit code. */
@@ -60,6 +63,7 @@ export interface Session {
   out: (text: string) => void;
   err: (text: string) => void;
   createClient: ClientFactory;
+  codex: CliRunner;
 }
 
 const ENABLE = '  { "ai": { "enabled": true } }';
@@ -85,11 +89,29 @@ const DISABLED: Record<Lang, string> = {
  * Runs an `engkit ai` command: checks the opt-in before anything is read, hides the API key in all output
  * and turns expected failures into a message and an exit code.
  */
+const DISABLED_CODEX: Record<Lang, string> = {
+  es:
+    "engkit ai está desactivado en esta carpeta.\n" +
+    "Para activarlo, añade esto a .engkit.json:\n" +
+    '  { "ai": { "enabled": true, "provider": "codex" } }\n' +
+    "Atención: al activarlo, el diff, los nombres de archivo y los mensajes de commit se envían a un servicio\n" +
+    "externo (OpenAI, con tu CLI de Codex). Revisa antes la política de tu organización. engkit lo ejecuta\n" +
+    "en una carpeta vacía y sin herramientas, pero no puede garantizar qué hace el CLI por dentro.",
+  en:
+    "engkit ai is turned off in this folder.\n" +
+    "To turn it on, add this to .engkit.json:\n" +
+    '  { "ai": { "enabled": true, "provider": "codex" } }\n' +
+    "Warning: once on, the diff, file names and commit messages are sent to an external service\n" +
+    "(OpenAI, through your Codex CLI). Check your organization's policy first. engkit runs it in an empty\n" +
+    "folder with its tools turned off, but it cannot guarantee what the CLI does inside.",
+};
+
 export async function withSession(lang: Lang, deps: AiDeps, run: (session: Session) => Promise<number>): Promise<number> {
   const cwd = deps.cwd ?? process.cwd();
   const env = deps.env ?? process.env;
   const apiKey = env["ANTHROPIC_API_KEY"]?.trim() || undefined;
-  const redact = (text: string) => (apiKey !== undefined && apiKey.length >= 8 ? text.replaceAll(apiKey, "***") : text);
+  const secrets = [...(apiKey !== undefined && apiKey.length >= 8 ? [apiKey] : []), ...otherKeys(env)];
+  const redact = (text: string) => secrets.reduce((t, secret) => t.replaceAll(secret, "***"), text);
   const write = deps.out ?? ((t: string) => void process.stdout.write(t));
   const writeError = deps.err ?? ((t: string) => void process.stderr.write(t));
   const out = (t: string) => write(redact(t));
@@ -97,7 +119,7 @@ export async function withSession(lang: Lang, deps: AiDeps, run: (session: Sessi
 
   try {
     const config = loadConfig(cwd).ai;
-    if (config?.enabled !== true) throw new Stop(EXIT_USAGE, DISABLED[lang]);
+    if (config?.enabled !== true) throw new Stop(EXIT_USAGE, (config?.provider === "codex" ? DISABLED_CODEX : DISABLED)[lang]);
     if (!isRepository(cwd)) throw new Stop(EXIT_USAGE, "error: not inside a git repository.");
     const root = runGit(cwd, ["rev-parse", "--show-toplevel"]).stdout.replace(/\r?\n$/, "");
 
@@ -113,6 +135,7 @@ export async function withSession(lang: Lang, deps: AiDeps, run: (session: Sessi
       out,
       err,
       createClient: deps.createClient ?? createAnthropicClient,
+      codex: deps.codex ?? runCodex,
     });
   } catch (e) {
     if (e instanceof Stop) {
@@ -183,7 +206,7 @@ export async function send(session: Session, request: Request): Promise<string |
   const { sections, changes, options } = request;
 
   const { rest: findings, accepted } = applyBaseline(
-    scanPayload(sections, request.envValues, session.apiKey),
+    scanPayload(sections, request.envValues, session.apiKey, otherKeys(session.env)),
     readBaseline(session.root)
   );
   if (findings.length > 0) {
@@ -203,9 +226,7 @@ export async function send(session: Session, request: Request): Promise<string |
   const limit = config.maxDiffChars ?? DEFAULT_MAX_DIFF_CHARS;
   if (user.length > limit) throw new Stop(EXIT_BLOCKED, sizeMessage(sections, user.length, limit));
 
-  const model = config.model ?? DEFAULT_MODEL;
-  const maxTokens = config.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS[request.command];
-  const target = destination(session.env);
+  const provider = config.provider === "codex" ? codexProvider(session) : anthropicProvider(session, request.command);
   const chars = user.length + request.system.length;
 
   for (const f of changes.files) err(`${f.patch === "" ? "listed  " : "include "} ${printable(f.path)}\n`);
@@ -214,32 +235,71 @@ export async function send(session: Session, request: Request): Promise<string |
   if (accepted > 0) err(`accepted ${accepted} finding(s) listed in ${BASELINE_FILE}\n`);
   err(
     `to send  ${count(chars)} characters, about ${count(Math.ceil(chars / 3))} tokens (local estimate)\n` +
-      `model    ${model} (up to ${count(maxTokens)} output tokens)\n` +
-      `to       ${target.shown}\n`
+      `model    ${provider.model}\n` +
+      `to       ${provider.shown}\n`
   );
 
   if (options.dryRun) {
     err("dry run: the secret and size checks passed; nothing was sent.\n");
     return null;
   }
-  if (session.apiKey === undefined) {
-    throw new Stop(
-      EXIT_USAGE,
-      "error: ANTHROPIC_API_KEY is not set. Set it in your environment; engkit never reads it from a file."
-    );
-  }
+  provider.check();
   request.preflight?.();
   if (!options.yes) {
     if (!session.isTTY) throw new Stop(EXIT_USAGE, "error: confirming needs a terminal. Nothing was sent (use --yes to send without asking).");
-    if (!(await session.asker().confirm({ message: `Send this to ${target.shown}?`, initialValue: false }))) {
+    if (!(await session.asker().confirm({ message: `Send this to ${provider.shown}?`, initialValue: false }))) {
       throw new Stop(EXIT_BLOCKED, "Nothing was sent.");
     }
   }
 
-  const client = await session.createClient({ apiKey: session.apiKey, baseURL: target.baseURL });
-  const reply = await client.generate({ model, maxTokens, system: request.system, user });
-  err(`used     ${count(reply.inputTokens)} input and ${count(reply.outputTokens)} output tokens\n`);
+  const reply = await provider.generate(request.system, user);
+  if (reply.inputTokens !== undefined) err(`used     ${count(reply.inputTokens)} input and ${count(reply.outputTokens ?? 0)} output tokens\n`);
   const text = cleanAnswer(reply.text);
   if (text === "") throw new AiError("the model returned an empty answer.");
   return text;
+}
+
+/** Who receives the request. `check` fails before anything is asked or sent. */
+interface Provider {
+  model: string;
+  shown: string;
+  check: () => void;
+  generate: (system: string, user: string) => Promise<AiReply>;
+}
+
+function anthropicProvider(session: Session, command: Request["command"]): Provider {
+  const model = session.config.model ?? DEFAULT_MODEL;
+  const maxTokens = session.config.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS[command];
+  const target = destination(session.env);
+  return {
+    model: `${model} (up to ${count(maxTokens)} output tokens)`,
+    shown: target.shown,
+    check: () => {
+      if (session.apiKey === undefined) {
+        throw new Stop(EXIT_USAGE, "error: ANTHROPIC_API_KEY is not set. Set it in your environment; engkit never reads it from a file.");
+      }
+    },
+    generate: async (system, user) => {
+      const client = await session.createClient({ apiKey: session.apiKey!, baseURL: target.baseURL });
+      return client.generate({ model, maxTokens, system, user });
+    },
+  };
+}
+
+function codexProvider(session: Session): Provider {
+  const { model, maxOutputTokens } = session.config;
+  return {
+    model: `${model ?? "the default of the Codex CLI"}${maxOutputTokens === undefined ? "" : ' ("ai.maxOutputTokens" does not apply)'}`,
+    shown: "OpenAI, through your Codex CLI",
+    check: () => {
+      try {
+        checkCodex(session.env, session.codex);
+      } catch (e) {
+        // a missing program or session is a missing requirement, not a failure of the service
+        throw e instanceof AiError ? new Stop(EXIT_USAGE, `error: ${e.message}`) : e;
+      }
+    },
+    generate: (system, user) =>
+      createCodexClient(session.env, session.codex, model).generate({ model: model ?? "", maxTokens: 0, system, user }),
+  };
 }

@@ -11,6 +11,8 @@ import { CheckSetupError, formatReport, runCheck } from "./commands/check.js";
 import { runIndex } from "./commands/index-cmd.js";
 import { runEvidenceAdd, runEvidenceUpdate, runNewItem, runRulesIndex, type NewItemOptions } from "./commands/legacy.js";
 import { AGENT_CHOICES, PROFILES, parseExtras, parseProfiles, runInitProfiles, type Profile } from "./commands/init.js";
+import { runSync } from "./commands/sync.js";
+import { parseTargets } from "./targets/layout.js";
 import { runAgentTestGuards } from "./commands/agent.js";
 import { runBranch } from "./commands/branch.js";
 import { runChangelog } from "./commands/changelog.js";
@@ -70,7 +72,8 @@ Exit codes: 0 done or nothing to do, 1 negative result (findings, validation fai
     .option("--profile <profiles>", `profiles to apply, comma separated (${PROFILES.join(", ")})`, "base")
     .option("--owner <name>", "owner written in the documents (default: git config user.name, else TODO)")
     .addOption(new Option("--agent <agent>", "subagents to create with the agent profile").choices([...AGENT_CHOICES]).default("both"))
-    .option("--yes", "agent profile: write .claude/settings.json without asking")
+    .option("--target <targets>", "tools to write files for, comma separated (claude, cursor, codex); stored in .engkit.json (default: claude)")
+    .option("--yes", "agent profile: write the hook settings without asking")
     .option("--with <plans>", "rebuild profile: optional plans, comma separated (strangler, data)")
     .option("--dry-run", "show what would be created or changed and write nothing")
     .option("--update-guard", "agent profile: replace .claude/hooks/engkit-guard.mjs if it differs (shows a diff first)")
@@ -92,6 +95,11 @@ Profiles:
   rebuild  requirements + legacy (added when missing) + the rebuild plan, its vertical slices and the test
          plan. --with strangler adds the single-writer plan; --with data the data migration plan.
 
+Targets (--target): with claude alone (the default) everything is as described above. cursor adds
+.cursor/hooks.json; codex adds .codex/hooks.json, .codex/rules/engkit.rules and .codex/agents/*.toml. With
+either of them AGENTS.md holds the rules and CLAUDE.md imports it (in new projects; see "engkit sync
+--migrate" for the others), and the files made from .agents/ are generated ("engkit sync").
+
 Existing files are never overwritten: they are reported and skipped.
 The language and the path of each document are stored in .engkit.json,
 and "engkit new" and "engkit index" read the paths from there.
@@ -101,13 +109,15 @@ Examples:
   engkit init --lang en --owner "Jane Doe"
   engkit init --profile base,agent --agent reviewer --dry-run
   engkit init --profile agent --yes
+  engkit init --profile base,agent --target claude,cursor,codex
 
 Exit code: 0 ok, 2 invalid --profile, --with or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
     )
-    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean }) => {
+    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string }) => {
       const profiles: Profile[] = parseProfiles(opts.profile);
       process.exitCode = await runInitProfiles(ctx.lang, {
         profiles,
+        ...(opts.target !== undefined ? { targets: parseTargets(opts.target) } : {}),
         owner: opts.owner,
         agent: opts.agent,
         ...(opts.yes ? { yes: true } : {}),
@@ -117,7 +127,30 @@ Exit code: 0 ok, 2 invalid --profile, --with or settings.json, or no terminal to
       });
     });
 
-  const agent = program.command("agent").description("Claude Code agent profile tools");
+  program
+    .command("sync")
+    .description("Regenerate the files of each target from .agents/ and the subagents; a hand edit is never overwritten without asking")
+    .option("--dry-run", "show what would change and write nothing")
+    .option("--check", "write nothing and exit 1 when something is out of date (for CI)")
+    .option("--migrate", "first move the rules of CLAUDE.md to AGENTS.md (shows a diff and asks)")
+    .addHelpText(
+      "after",
+      `
+Sources and what is generated, for the targets in .engkit.json:
+  .agents/skills/<name>/SKILL.md  a pointer in .claude/skills/ (Cursor and Codex read .agents/ themselves)
+  .agents/rules/<name>.md         .claude/rules/*.md, .cursor/rules/*.mdc and, for Codex, an index in AGENTS.md
+  .claude/agents/*.md             .codex/agents/*.toml
+
+A generated file edited by hand is replaced only after its diff and a confirmation at a terminal.
+The hashes of what was written are in .engkit-targets.json: commit it.
+
+Exit code: 0 done or nothing to do, 1 out of date (--check), declined or left as it was, 2 bad input or it cannot be done.`
+    )
+    .action(async (opts: { dryRun?: boolean; check?: boolean; migrate?: boolean }) => {
+      process.exitCode = await runSync(ctx.lang, opts);
+    });
+
+  const agent = program.command("agent").description("Agent profile tools");
 
   agent
     .command("test-guards")
@@ -132,6 +165,9 @@ the guard only receives the text of the command. Checks that blocked cases exit 
 allowed ones exit 0, that commands which discard work are answered with "ask", that the deny and ask rules and "onFailure": "block" are present, that the hook command
 exists and that "claude --version" is at least 2.1.295 (a warning if not).
 It cannot test Claude Code's own permission engine.
+
+With "cursor" or "codex" in the targets it also checks their hook files and runs the guard as each one calls
+it (their events and, for Codex, the configured command line and apply_patch). It cannot start Cursor or Codex.
 
 Exit code: 0 all good, 1 a check failed, 2 the guards are not installed.
 
@@ -385,6 +421,7 @@ evidence-missing are errors or, for drafts, warnings; rule-untested, test-discar
 defect-untested, rule-deleted, legacy-file and the other evidence-* rules are warnings.
 Evidence whose root is not available is reported as not verified (evidence-unavailable).
 
+With "targets" in .engkit.json: targets-stale (a warning) when a file made by "engkit sync" is out of date.
 Requirements and rebuild profiles add their own rules (see the README), among them constraint-origin,
 single-writer, data-results (errors) and requirement-measurable, rule-unplanned, slice-untested (warnings).
 

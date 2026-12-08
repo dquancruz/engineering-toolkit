@@ -176,3 +176,33 @@ Each task type preloads typical limits and verification. In `engkit prompt` you 
 
 - Every finding can be reproduced or pointed to in the code (`git diff` or open the file)
 - It states what could not be verified
+
+### Build and hand over <!-- preset: build -->
+
+#### Limits <!-- limits -->
+
+- Work on your own branch; never commit or push to a protected branch
+- Do not merge: open the pull request and stop
+- Leave what the next agent needs in git, not in the chat: commits, the PR description, pending items (P-xx) and ADRs
+- Do not delete or weaken tests
+
+#### Verification <!-- verify -->
+
+- Tests pass on the pushed branch (`npm test` or the project command)
+- The PR description says what was done, how it was tested and what was not verified
+- Every open question is a pending item with an owner (`engkit new pendiente`)
+
+### Review another agent's work <!-- preset: peer-review -->
+
+#### Limits <!-- limits -->
+
+- Read only: do not edit, commit, push or merge
+- Take the context from the pull request, its commits, the pending items and the ADRs, not from a chat
+- Give the file and line of every finding, all in one review
+- Separate what blocks the merge from suggestions
+
+#### Verification <!-- verify -->
+
+- The whole diff was read (`git diff main...HEAD` or `gh pr diff`)
+- No test was deleted, skipped or weakened
+- It states what could not be verified

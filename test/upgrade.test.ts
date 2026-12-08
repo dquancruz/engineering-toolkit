@@ -34,6 +34,7 @@ function oldProject(version: string) {
 const CASES = [
   { version: "0.6.0", profiles: "base,agent,legacy" },
   { version: "0.10.0", profiles: "base,agent,rebuild" },
+  { version: "0.12.0", profiles: "base,agent,rebuild" },
 ];
 
 describe.each(CASES)("a project made with $version", ({ version, profiles }) => {
@@ -84,6 +85,17 @@ describe.each(CASES)("a project made with $version", ({ version, profiles }) => 
 });
 
 describe("what is particular to one version", () => {
+  it("0.12.0: gains no files without --target, and other targets can be added without touching its documents", () => {
+    const p = oldProject("0.12.0");
+    expect(p.run("sync", "--check").status).toBe(0);
+    expect(p.changed()).toEqual([]);
+    const documents = [p.read("CLAUDE.md"), p.read("AGENTS.md"), p.read(".claude/agents/builder.md")];
+    const r = p.run("init", "--profile", "agent", "--target", "claude,cursor,codex", "--yes");
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect([p.read("CLAUDE.md"), p.read("AGENTS.md"), p.read(".claude/agents/builder.md")]).toEqual(documents);
+    expect(p.run("check", "--strict").status).toBe(0);
+  }, 60_000);
+
   it("0.6.0: reads legacy.sources without being migrated, and accepts a newer profile", () => {
     const p = oldProject("0.6.0");
     expect(loadConfig(p.dir).sources).toEqual({ doc: "docs/fuentes.md" });
