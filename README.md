@@ -395,6 +395,20 @@ In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuild
 
 Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 
+### `engkit new hld "<title>" [--risk low|medium|high] [--dir <folder>]`
+
+Creates a high-level design document, e.g. `docs/hld/refund-flow.md`, with `status: draft`. It does not need `engkit init` and never overwrites a file: if the file exists, nothing is written. `--dir` (default `docs/hld`) must be a folder inside the project. `--owner "<name>"` as in `init`.
+
+The template has 14 sections: context and scope, requirements, architecture, data model, interfaces, business rules and configurable policies, **administrative operations and exception handling** (overrides with a role, a reason, limits, approval and audit, and break-glass access), security, audit and observability, resilience, deployment and rollback, testing, risks and decisions, open questions and approvals. It also has a table of diagram conventions (C4, sequence, state and ER diagrams in Mermaid, BPMN 2.0 for business processes with roles and approvals) and an example Mermaid state diagram.
+
+`--risk` (default `medium`) sets how deep the safeguards go: every section is always considered, and one that does not apply gets a line saying why. `low` is an internal tool that is easy to revert; `medium` has business rules that affect users; `high` involves money, personal data, legal compliance or irreversible closures.
+
+Frontmatter: `id` (`HLD-<slug>`), `status` (`draft` \| `review` \| `approved`), `date`, `owner`, `risk` (`low` \| `medium` \| `high`). `engkit check` does not check HLD files.
+
+An HLD is a durable design for a large or risky system; for a single task use a [spec](#engkit-new-spec-title---ticket-id), which is deleted when the task ends.
+
+Exit code: `0` ok, `2` invalid input or the file already exists.
+
 ### Working with agents: specs, pending items and the log
 
 Two kinds of documents: **durable** ones say how the system is now (ADRs, current design, glossary, log) and **temporary** ones live while a piece of work lasts (specs and pending items). Temporary documents are **deleted** when the work ends: what is worth keeping goes first to an ADR or the current design, and git keeps their history. That keeps the number of files small and the context an agent reads short. Agents query the documents through the CLI (`engkit pending list`, `engkit log --since 30d`) instead of reading them whole; the agent rules template (`AGENTS.md` / `CLAUDE.md`) says so.
