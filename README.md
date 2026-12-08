@@ -163,17 +163,17 @@ The cases of each command are in [COMPATIBILITY.md](COMPATIBILITY.md#exit-codes)
 | Option | Description |
 |---|---|
 | `-v, --version` | Print the version |
-| `--lang es\|en` | Language for templates and messages. Default: `es` |
+| `--lang es\|en` | Language for templates and messages. Default: the project's, else `en` |
 | `-h, --help` | Help for any command, e.g. `engkit jira report --help` |
 
-Language precedence: `--lang` flag, then `.engkit.json` in the current directory, then `es`.
+Language precedence: `--lang` flag, then `"lang"` in `.engkit.json` in the current directory, then `es` for a project without `"lang"` whose paths are the Spanish defaults (`BITACORA.md`, `docs/DECISIONES.md`, ...), then `en`. Before 0.16.0 the default was `es`; projects made by `engkit init` store their `"lang"`, so they keep it. Teams that work only in Spanish use `--lang es` once, in `init`.
 `.engkit.json` example:
 
 ```json
 { "lang": "en" }
 ```
 
-### `engkit init [--profile base[,agent,legacy,requirements,rebuild,team]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--codeowners <owners>] [--owner "<name>"]`
+### `engkit init [--profile base[,agent,legacy,requirements,rebuild,team]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--without design,glossary] [--codeowners <owners>] [--owner "<name>"]`
 
 Creates the base documents of a project and stores the language and the **path of each document** in `.engkit.json`. `engkit new` and `engkit index` read the paths from that file, not from the language. Existing files are never overwritten: they are reported and skipped.
 
@@ -193,6 +193,12 @@ engkit --lang en init --owner "Jane Doe"
 | `docs/DECISIONES.md` / `DECISIONS.md` | Generated ADR index (also created by `init`) |
 
 `--owner` takes priority over `git config user.name`; without either, owner fields say `TODO`. Dates are today's date.
+
+**Projects that already have their own documents.** `--without design,glossary` leaves out the documents the project keeps elsewhere (for example an architecture section in its `AGENTS.md`): `init` does not create them, the templates do not link them, and `check` does not expect them. It is stored as `"without"` in `.engkit.json`. A `CLAUDE.md` or `AGENTS.md` that was already there **with no frontmatter and no `engkit:` marker** is the project's own: `init` never touches it (as before) and `check` leaves it out of every rule, so a symlinked `CLAUDE.md -> AGENTS.md` keeps working. Add the way of working to it by hand (see [Working with agents](#working-with-agents-specs-pending-items-and-the-log)).
+
+```bash
+engkit init --layout dir --without design,glossary   # a repository with its own AGENTS.md and architecture notes
+```
 
 **`--layout dir`** (for teams): the pending items and the log become folders, `docs/pendientes/` and `docs/bitacora/` (`docs/pending/` and `docs/log/` in English), with **one file per pending item and per log entry**, so people working in parallel never edit the same file nor get the same number. It is stored as `"layout": { "pending": "dir", "log": "dir" }` in `.engkit.json`; without the key everything is one file, as before. A project whose pending items or log are already a single file is refused: use [`engkit layout migrate`](#engkit-layout-migrate---dry-run). See [Working with agents](#working-with-agents-specs-pending-items-and-the-log).
 
@@ -391,7 +397,7 @@ Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` inv
 
 Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. The highest number ever given is kept in the `last_id` frontmatter field, so the number of a [closed](#engkit-pending-list---all---json-and-engkit-pending-close-id) item is never given again. Options: `--type review|question` (default `question`), `--owner "<name>"`.
 
-In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuildteam---target-claudecursorcodex---with-stranglerdata---layout-filedir---codeowners-owners---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
+In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuildteam---target-claudecursorcodex---with-stranglerdata---layout-filedir---without-designglossary---codeowners-owners---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
 
 Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 

@@ -53,7 +53,7 @@ Every command ends with `2` for an unknown command or option, a missing argument
 
 | Command | 1 | 2 | 130 |
 |---|---|---|---|
-| `init` | | Invalid `--profile`, `--with`, `--layout`, `--codeowners` or `settings.json`; `--codeowners` without the team profile; a single file where `--layout dir` needs a folder; no terminal to confirm | Cancelled |
+| `init` | | Invalid `--profile`, `--with`, `--layout`, `--without`, `--codeowners` or `settings.json`; `--codeowners` without the team profile; a single file where `--layout dir` needs a folder; no terminal to confirm | Cancelled |
 | `layout migrate` | | Project not initialized, a document missing, or a folder in the way | |
 | `new` | `--supersedes` names an ADR that is not accepted | Invalid input or missing profile; the HLD file already exists; a spec or (folder layout) a pending item with that title exists; the pending items or the log do not match `layout` | |
 | `spec list`, `spec close` | `close`: unticked boxes (nothing deleted) | `close`: spec not found | |
@@ -92,7 +92,7 @@ Details:
 - **Fixing a bug** may change behaviour that someone relied on, such as accepting a file that should have been rejected. The changelog says so.
 - **Security fixes** may be stricter in a minor or patch release (a new detected secret, a command the guard now blocks, an input now refused). The changelog says so.
 - **Dropping a Node.js version** that no longer receives updates still waits for a major release.
-- **Strict files.** The `ai`, `branch`, `scaffold`, `layout` and `specs` sections of `.engkit.json`, the template manifest, the routes file, the answers file, the `requirements --from` file and the secrets baseline reject unknown keys. A project that uses a key added in `1.3` needs `1.3` or newer.
+- **Strict files.** The `ai`, `branch`, `scaffold`, `layout`, `specs` and `without` sections of `.engkit.json`, the template manifest, the routes file, the answers file, the `requirements --from` file and the secrets baseline reject unknown keys. A project that uses a key added in `1.3` needs `1.3` or newer.
 
 ## Deprecation
 
