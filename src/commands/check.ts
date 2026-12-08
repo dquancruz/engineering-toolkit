@@ -16,6 +16,7 @@ import { checkAdrDeleted, checkAdrImmutable, checkLogAppendOnly, gitLimitation }
 import { checkUniqueIds } from "../check/rules/ids.js";
 import { checkIndexStale } from "../check/rules/index-stale.js";
 import { checkPending } from "../check/rules/pending.js";
+import { checkLogEntries, checkSpecs } from "../check/rules/workflow.js";
 import { checkReferences, checkSupersedeCoherence } from "../check/rules/refs.js";
 import type { Finding, Report } from "../check/types.js";
 import type { Lang } from "../i18n/index.js";
@@ -60,6 +61,8 @@ export function runCheck(lang: Lang, options: CheckOptions = {}): CheckResult {
   checkReferences(project, report);
   checkSupersedeCoherence(project, report);
   checkPending(project, report);
+  checkLogEntries(project, report);
+  checkSpecs(project, report, options.today ?? todayISO());
   checkIndexStale(project, storedLang, report);
 
   let unverified: number | undefined;

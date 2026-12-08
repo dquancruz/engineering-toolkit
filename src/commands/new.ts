@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { docPath, loadConfig } from "../config.js";
+import { CONFIG_FILE, docPath, layoutOf, loadConfig } from "../config.js";
 import { resolveOwner, todayISO, type DocOptions } from "../docs/context.js";
 import { formatAdrNumber, nextAdrNumber, slugify } from "../docs/adr.js";
-import { parseFrontmatter, setFrontmatterField } from "../docs/frontmatter.js";
+import { parseFrontmatter, setFrontmatterField, yamlScalar } from "../docs/frontmatter.js";
 import { formatPendingId, nextPendingNumber } from "../docs/pending.js";
 import { readTemplate, type Lang } from "../i18n/index.js";
 import { render } from "../docs/render.js";
@@ -98,21 +98,62 @@ export interface NewPendingOptions extends DocOptions {
   type?: PendingType;
 }
 
-/** `engkit new pendiente [title]`: appends the next P-xx entry to the pending file. */
+/** The number in `last_id` of the pending file (the highest ever given, also when that item was closed). */
+function lastIdNumber(text: string): number {
+  const value = parseFrontmatter(text)?.data["last_id"];
+  const m = /^P-(\d+)$/.exec(String(value ?? "").trim());
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * `engkit new pendiente [title]`: in the single file, appends the next P-xx entry (never a number given before,
+ * see `last_id`); in the folder layout, creates `<folder>/<slug>.md` with the ID `P-<slug>`.
+ */
 export function runNewPending(title: string | undefined, lang: Lang, options: NewPendingOptions = {}): string {
   const cwd = options.cwd ?? process.cwd();
   const config = loadConfig(cwd);
   const file = docPath(config, "pending");
   const abs = path.join(cwd, file);
-  if (!fs.existsSync(abs)) throw new UsageError(`${file} does not exist. Run "engkit init" first.`);
+  const dir = layoutOf(config, "pending") === "dir";
+  if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory() !== dir) {
+    throw new UsageError(
+      fs.existsSync(abs)
+        ? `${file} is a ${dir ? "file" : "folder"}, but "layout.pending" in ${CONFIG_FILE} is "${dir ? "dir" : "file"}".`
+        : `${file} does not exist. Run "engkit init" first.`
+    );
+  }
 
   const date = options.today ?? todayISO();
   const owner = resolveOwner(options.owner, cwd);
   const type = options.type ?? "question";
+  const heading = (title ?? "").trim() || "TODO";
+  const describe =
+    lang === "es" ? "TODO: describe el pendiente y enlaza a la fuente." : "TODO: describe the item and link to the source.";
+
+  if (dir) {
+    const slug = slugify(heading);
+    if (title === undefined || title.trim() === "" || slug === "") {
+      throw new UsageError("In the folder layout a pending item needs a title with letters or numbers: its ID comes from it.");
+    }
+    const id = `P-${slug}`;
+    const item = path.posix.join(file, `${slug}.md`);
+    if (fs.existsSync(path.join(cwd, item))) throw new UsageError(`${item} already exists (${id}). Use another title.`);
+    const content = render(readTemplate(lang, "pending-item.md"), {
+      id,
+      type,
+      owner_yaml: yamlScalar(owner),
+      date,
+      title: heading,
+    });
+    fs.writeFileSync(path.join(cwd, item), content, { encoding: "utf-8", flag: "wx" });
+    console.log(`created  ${item}  (${id})`);
+    if (owner === "TODO") console.log(OWNER_NOTE);
+    return id;
+  }
 
   let text = fs.readFileSync(abs, "utf-8");
-  const id = formatPendingId(nextPendingNumber(text));
-  const heading = (title ?? "").trim() || "TODO";
+  const number = Math.max(nextPendingNumber(text), lastIdNumber(text) + 1);
+  const id = formatPendingId(number);
 
   const entry = [
     `### ${id}: ${heading}`,
@@ -122,14 +163,15 @@ export function runNewPending(title: string | undefined, lang: Lang, options: Ne
     `- owner: ${owner}`,
     `- date: ${date}`,
     "",
-    lang === "es"
-      ? "TODO: describe el pendiente y enlaza a la fuente."
-      : "TODO: describe the item and link to the source.",
+    describe,
     "",
   ].join("\n");
 
   // This is a status document: keep its visible date and frontmatter date current.
-  if (parseFrontmatter(text)) text = setFrontmatterField(text, "date", date);
+  if (parseFrontmatter(text)) {
+    text = setFrontmatterField(text, "date", date);
+    text = setFrontmatterField(text, "last_id", id);
+  }
   text = text.replace(/\d{4}-\d{2}-\d{2}(?=\.? <!-- engkit:date -->)/, date);
   text = `${text.trimEnd()}\n\n${entry}`;
   fs.writeFileSync(abs, text, "utf-8");

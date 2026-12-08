@@ -111,8 +111,12 @@ export function checkAdrImmutable(project: Project, report: Report): void {
   }
 }
 
-/** `log-append-only`: every version of the log keeps all earlier lines unchanged. */
+/** `log-append-only`: every version of the log keeps all earlier lines unchanged (folder layout: no entry changes). */
 export function checkLogAppendOnly(project: Project, report: Report): void {
+  if (project.logLayout === "dir") {
+    checkLogEntriesUnchanged(project, report);
+    return;
+  }
   const file = project.paths.log;
   const { versions } = versionsOf(project.cwd, file);
   const lines = (t: string) => {
@@ -140,6 +144,37 @@ export function checkLogAppendOnly(project: Project, report: Report): void {
         return;
       }
     }
+  }
+}
+
+/** Folder layout: a committed entry is never edited or deleted. */
+function checkLogEntriesUnchanged(project: Project, report: Report): void {
+  for (const entry of project.logEntries) {
+    const { versions, committed } = versionsOf(project.cwd, entry.file);
+    if (committed === 0) continue;
+    for (let i = 1; i < versions.length; i++) {
+      if (versions[i]!.text.replace(/\r\n/g, "\n") !== versions[0]!.text.replace(/\r\n/g, "\n")) {
+        report({
+          rule: "log-append-only",
+          file: entry.file,
+          line: 1,
+          message: `The entry was edited after it was committed (${versions[0]!.label} -> ${versions[i]!.label}); add a new entry that corrects it instead.`,
+        });
+        break;
+      }
+    }
+  }
+  const seen = new Set<string>();
+  for (const del of deletedFiles(project.cwd, project.paths.log)) {
+    if (!del.path.endsWith(".md") || seen.has(del.path)) continue;
+    seen.add(del.path);
+    if (fs.existsSync(path.join(project.cwd, del.path))) continue;
+    report({
+      rule: "log-append-only",
+      file: del.path,
+      line: null,
+      message: `Log entry deleted in commit ${shortSha(del.sha)}; entries are never deleted.`,
+    });
   }
 }
 

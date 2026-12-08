@@ -78,4 +78,16 @@ export function deletedFiles(cwd: string, relDir: string): DeletedFile[] {
   return files;
 }
 
+/** Files under `relDir` in the last commit (none without commits). */
+export function filesAtHead(cwd: string, relDir: string): string[] {
+  const out = git(cwd, ["ls-tree", "-r", "--name-only", "--full-name", "HEAD", "--", `./${relDir}`]);
+  if (!out) return [];
+  // --full-name gives paths from the repository root; make them relative to the project
+  const prefix = git(cwd, ["rev-parse", "--show-prefix"])?.trim() ?? "";
+  return out
+    .split("\n")
+    .filter((line) => line !== "" && line.startsWith(prefix))
+    .map((line) => line.slice(prefix.length));
+}
+
 export const shortSha = (sha: string) => sha.slice(0, 7);
