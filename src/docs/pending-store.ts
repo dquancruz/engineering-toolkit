@@ -90,6 +90,14 @@ export function loadPendingItems(cwd: string, config: EngkitConfig): PendingItem
   }));
 }
 
+/** The IDs of every committed version of a single pending file. */
+function addFileHistory(cwd: string, file: string, ids: Set<string>): void {
+  for (const version of fileHistory(cwd, file)) {
+    const old = showAt(cwd, version.sha, version.path);
+    if (old !== null) for (const e of parsePendingEntries(visibleText(old))) ids.add(e.id);
+  }
+}
+
 /**
  * IDs of pending items that existed in git history (closed ones included), so references to a closed item
  * stay valid. Null when git cannot tell (no repository or no git); a shallow clone gives what it has.
@@ -110,11 +118,11 @@ export function historicalPendingIds(cwd: string, config: EngkitConfig): Set<str
       const old = showAt(cwd, "HEAD", file);
       if (old !== null) ids.add(parsePendingFile(file, old).id);
     }
+    // the single file used before "engkit layout migrate"
+    const previous = config.layout?.previous?.pending;
+    if (previous) addFileHistory(cwd, previous, ids);
     return ids;
   }
-  for (const version of fileHistory(cwd, where)) {
-    const old = showAt(cwd, version.sha, version.path);
-    if (old !== null) for (const e of parsePendingEntries(visibleText(old))) ids.add(e.id);
-  }
+  addFileHistory(cwd, where, ids);
   return ids;
 }

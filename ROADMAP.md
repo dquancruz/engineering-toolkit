@@ -21,7 +21,7 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 12 | **Road to 1.0**: the checklist below | In review |
 | 13 | **Claude Code, Cursor and Codex**: `--target`, `engkit sync`, guards for each tool, `codex` provider of `engkit ai`, handoff presets, notes and checklists | In review |
 | 14 | **Working with agents**: temporary specs (`engkit new spec`, `engkit spec list\|close`, `spec-stale`), pending items closed by deleting them (`engkit pending list\|close`), log entries and queries (`engkit new entrada`, `engkit log`), and an optional folder layout (`init --layout dir`) with one file per pending item and per log entry, so a team never edits the same file | In review |
-| 15 | **Team profile**: `engkit init --profile team` (CONTRIBUTING.md with the way of working, pull request template, CODEOWNERS for ADRs and agent rules, ignored personal settings, a CI example with `engkit check --strict`), `engkit layout migrate` from one file to folders, and `/plan` and `/done` skills that call the commands of phase 14 | Planned |
+| 15 | **Team profile**: `engkit init --profile team` (`task-plan` and `task-done` skills that call the commands of phase 14, CONTRIBUTING.md with the way of working, pull request template, CODEOWNERS for ADRs and agent rules, ignored personal settings, a CI workflow with `engkit check --strict`), `engkit layout migrate` from one file to folders | In review |
 
 ## Road to 1.0
 
@@ -98,6 +98,10 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - `"layout": { "pending": "dir", "log": "dir" }` puts each pending item and each log entry in its own file, so people working in parallel never edit the same file and never get the same number. In that layout the ID of a pending item comes from its title (`P-<slug>`), and every log entry is append-only on its own (editing or deleting a committed entry is a `log-append-only` error). The single file stays the default, and nothing changes for projects without the key.
 - Agents query documents through the CLI instead of reading them whole: `engkit pending list` and `engkit log --since 30d` print short lists, and the agent rules template says so.
 - Phase 14 is built on the branch of phase 13 (it changes the agent rules template that phase 13 adds).
+
+- Phase 15: the task skills are `task-plan` and `task-done` (not `plan` and `done`, which the tools may use for their own commands). They come only with the team profile: an `agent` profile without it stays exactly as before, which the upgrade tests check. They live in `.agents/skills/` and `engkit sync` makes each tool's files.
+- The team profile writes a CI workflow that installs the engkit version that wrote it; CODEOWNERS lines stay commented out until owners are given, so GitHub does not request reviews from `@TODO`.
+- `engkit layout migrate` keeps the numbers of the pending items (`P-07` in `07-<slug>.md`, accepted by `unique-id`), drops closed entries, and keeps the old paths in `layout.previous` so their history still makes references valid.
 
 - One CLI with subcommands; the Jira tools live inside it.
 - Templates and checklists in Spanish and English, selected with `--lang es|en` (default `es`); `engkit init` stores the language in `.engkit.json`.

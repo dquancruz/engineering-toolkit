@@ -1,6 +1,6 @@
 {
   "name": "engineering-toolkit-web",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "description": "Developer utilities that run entirely in the browser: JSON, format converter, regex tester, JWT decoder and Mermaid diagrams",
   "author": "Daniel Quan Cruz",

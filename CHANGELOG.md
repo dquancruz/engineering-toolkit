@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.15.0] - 2026-12-08
+
+### Features
+
+- add the team profile with the task skills, and engkit layout migrate (09ef3ec)
+
 ## [v0.14.0] - 2026-12-08
 
 ### Features

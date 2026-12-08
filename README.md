@@ -41,7 +41,7 @@ engineering-toolkit/
 │   ├── scaffold/               engkit scaffold: template manifest, files and commands
 │   └── commands/               one module per command
 ├── web/                        developer utilities in the browser (separate package, see web/README.md)
-├── templates/                  es/en document templates; agent/ has the guard hook and the Codex rules
+├── templates/                  es/en document templates; agent/ has the guard hook and the Codex rules; team/ the CI workflow of the team profile
 ├── test/                       vitest tests and fixtures
 ├── scripts/                    CI helpers: retried installs and the test of the packed install
 ├── knowledge/                  Reference notes
@@ -66,11 +66,11 @@ The CLI is not published to npm. `dist/` is not versioned, so releases ship a pr
 **Main method: install the tarball from a GitHub Release**
 
 ```bash
-npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.14.0/engineering-toolkit-0.14.0.tgz
+npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.15.0/engineering-toolkit-0.15.0.tgz
 engkit --help
 ```
 
-npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.14.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
+npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.15.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
 
 **Alternative: clone and link** (for development)
 
@@ -173,7 +173,7 @@ Language precedence: `--lang` flag, then `.engkit.json` in the current directory
 { "lang": "en" }
 ```
 
-### `engkit init [--profile base[,agent,legacy,requirements,rebuild]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--owner "<name>"]`
+### `engkit init [--profile base[,agent,legacy,requirements,rebuild,team]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--codeowners <owners>] [--owner "<name>"]`
 
 Creates the base documents of a project and stores the language and the **path of each document** in `.engkit.json`. `engkit new` and `engkit index` read the paths from that file, not from the language. Existing files are never overwritten: they are reported and skipped.
 
@@ -194,7 +194,7 @@ engkit --lang en init --owner "Jane Doe"
 
 `--owner` takes priority over `git config user.name`; without either, owner fields say `TODO`. Dates are today's date.
 
-**`--layout dir`** (for teams): the pending items and the log become folders, `docs/pendientes/` and `docs/bitacora/` (`docs/pending/` and `docs/log/` in English), with **one file per pending item and per log entry**, so people working in parallel never edit the same file nor get the same number. It is stored as `"layout": { "pending": "dir", "log": "dir" }` in `.engkit.json`; without the key everything is one file, as before. A project whose pending items or log are already a single file is refused (move them by hand for now). See [Working with agents](#working-with-agents-specs-pending-items-and-the-log).
+**`--layout dir`** (for teams): the pending items and the log become folders, `docs/pendientes/` and `docs/bitacora/` (`docs/pending/` and `docs/log/` in English), with **one file per pending item and per log entry**, so people working in parallel never edit the same file nor get the same number. It is stored as `"layout": { "pending": "dir", "log": "dir" }` in `.engkit.json`; without the key everything is one file, as before. A project whose pending items or log are already a single file is refused: use [`engkit layout migrate`](#engkit-layout-migrate---dry-run). See [Working with agents](#working-with-agents-specs-pending-items-and-the-log).
 
 **Frontmatter.** Every template starts with YAML frontmatter. Keys and status values are the same in Spanish and English (only the body and headings are translated), so tools do not depend on the language:
 
@@ -211,7 +211,28 @@ The log has only `id` and `owner`: its dates live in each `## YYYY-MM-DD` entry,
 
 The templates are generic and follow a few principles: every fact carries a source, a date and an owner; link instead of duplicating; status documents show their date; what an automated test can verify is a test, not a paragraph; write only what someone will need for a future decision and cannot be derived from the code.
 
-The `agent`, [`legacy`](#legacy-profile-engkit-init---profile-legacy), [`requirements`](#requirements-profile-engkit-init---profile-requirements) and [`rebuild`](#rebuild-profile-engkit-init---profile-rebuild) profiles are additive.
+The [`team`](#team-profile-engkit-init---profile-team), `agent`, [`legacy`](#legacy-profile-engkit-init---profile-legacy), [`requirements`](#requirements-profile-engkit-init---profile-requirements) and [`rebuild`](#rebuild-profile-engkit-init---profile-rebuild) profiles are additive.
+
+#### Team profile: `engkit init --profile team`
+
+For a project worked on by several people and agents (it works for one person too). Additive; existing files are never overwritten.
+
+| File | Purpose |
+|---|---|
+| `.agents/skills/task-plan/SKILL.md` | Skill to plan a task: context through the CLI, read-only exploration, a one-page spec with `engkit new spec`, and a stop for review |
+| `.agents/skills/task-done/SKILL.md` | Skill to close it: verify, move decisions, design changes, questions and facts to where they stay, `engkit check`, `engkit spec close`, and a pull request summary that separates what the agent did from what was verified |
+| `CONTRIBUTING.md` | The team's agreement: which document holds what and for how long, the cycle of a task, pull requests, shared and personal settings, context and tokens |
+| `.github/pull_request_template.md` | Ticket, spec, what the agent did, what was verified and how, documents checklist |
+| `.github/CODEOWNERS` | Who approves changes to the ADRs, the agent rules and their configuration. With `--codeowners "@user,@org/team"` the lines are active; without it they are commented out with `@TODO` |
+| `.gitignore` | Gets only the missing lines: `CLAUDE.local.md`, `.claude/settings.local.json`, `.engkit.local.json` |
+| `.github/workflows/engkit-check.yml` | `engkit check --strict` on every pull request, with the full history and the engkit version that wrote it |
+
+`engkit sync` then writes the files each tool reads for the skills (for Claude Code, `.claude/skills/<name>/SKILL.md`; Codex and Cursor read `.agents/skills`). The skills are called `task-plan` and `task-done`, not `plan` and `done`, so they do not clash with the tools' own commands. In a new project the profile also creates the base documents with `--layout dir`; in an existing one with single files it suggests `engkit layout migrate`.
+
+```bash
+engkit init --profile team --codeowners "@acme/leads"
+engkit init --profile team,agent --target claude,codex
+```
 
 #### Agent profile: `engkit init --profile agent`
 
@@ -370,7 +391,7 @@ Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` inv
 
 Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. The highest number ever given is kept in the `last_id` frontmatter field, so the number of a [closed](#engkit-pending-list---all---json-and-engkit-pending-close-id) item is never given again. Options: `--type review|question` (default `question`), `--owner "<name>"`.
 
-In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuild---target-claudecursorcodex---with-stranglerdata---layout-filedir---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
+In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuildteam---target-claudecursorcodex---with-stranglerdata---layout-filedir---codeowners-owners---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
 
 Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 
@@ -393,6 +414,12 @@ Exit codes: `new spec` `2` invalid title or a spec with that title exists; `spec
 `list` prints the open items, one line each (`--all` adds the entries marked `closed` of the single file). `close` **deletes** an item: its entry in the single file (keeping `last_id`, so the number is not given again) or its file in the folder layout. It takes `P-07`, `07` or `7`, and `P-<slug>` or `<slug>` in the folder layout, and lists the documents that still mention the item. References to it stay valid: `check` takes the IDs found in git history as existing (see `broken-ref`). Entries marked `status: closed` by hand keep working as before.
 
 Exit code: `0` ok, `2` unknown ID or project not initialized.
+
+#### `engkit layout migrate [--dry-run]`
+
+Moves an existing project to the folder layout. Each open pending item becomes `<folder>/<number>-<slug>.md` and **keeps its ID** (`P-07`), so references stay valid; entries marked `closed` are left out. Each log entry becomes `<folder>/<date>-<slug>.md` with its `date` and `owner` in the frontmatter and its lists one heading level up. The single files are deleted, the links of `CLAUDE.md` and `AGENTS.md` are updated, and `.engkit.json` gets `"layout"` plus `"layout.previous"` with the old paths, whose git history still counts for closed pending items. `--dry-run` lists what would happen. Commit the new files together with the deletions.
+
+Exit code: `0` done or nothing to do, `2` project not initialized, a document missing, or a folder in the way.
 
 #### `engkit new entrada [title]` (alias `new entry`) and `engkit log [--since 30d] [--all] [--json]` (alias `bitacora`)
 
