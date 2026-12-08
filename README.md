@@ -173,7 +173,7 @@ Language precedence: `--lang` flag, then `.engkit.json` in the current directory
 { "lang": "en" }
 ```
 
-### `engkit init [--profile base[,agent,legacy,requirements,rebuild]] [--target claude[,cursor,codex]] [--with strangler,data] [--owner "<name>"]`
+### `engkit init [--profile base[,agent,legacy,requirements,rebuild]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--owner "<name>"]`
 
 Creates the base documents of a project and stores the language and the **path of each document** in `.engkit.json`. `engkit new` and `engkit index` read the paths from that file, not from the language. Existing files are never overwritten: they are reported and skipped.
 
@@ -194,6 +194,8 @@ engkit --lang en init --owner "Jane Doe"
 
 `--owner` takes priority over `git config user.name`; without either, owner fields say `TODO`. Dates are today's date.
 
+**`--layout dir`** (for teams): the pending items and the log become folders, `docs/pendientes/` and `docs/bitacora/` (`docs/pending/` and `docs/log/` in English), with **one file per pending item and per log entry**, so people working in parallel never edit the same file nor get the same number. It is stored as `"layout": { "pending": "dir", "log": "dir" }` in `.engkit.json`; without the key everything is one file, as before. A project whose pending items or log are already a single file is refused (move them by hand for now). See [Working with agents](#working-with-agents-specs-pending-items-and-the-log).
+
 **Frontmatter.** Every template starts with YAML frontmatter. Keys and status values are the same in Spanish and English (only the body and headings are translated), so tools do not depend on the language:
 
 | Key | Used in | Values |
@@ -205,7 +207,7 @@ engkit --lang en init --owner "Jane Doe"
 | `source` | ADR, current design | link or reference to where the information comes from |
 | `supersedes`, `superseded_by` | ADR | an ADR id such as `ADR-0003` (blank when unused) |
 
-The log has only `id` and `owner`: its dates live in each `## YYYY-MM-DD` entry, so appending an entry never edits the frontmatter. Each pending entry (`### P-xx`) lists `type` (`review` \| `question`), `status` (`open` \| `closed`), `owner` and `date`.
+The log has only `id` and `owner`: its dates live in each `## YYYY-MM-DD` entry, so appending an entry never edits the frontmatter. Each pending entry (`### P-xx`) lists `type` (`review` \| `question`), `status` (`open` \| `closed`), `owner` and `date`. The pending file also gets `last_id`, the highest `P-xx` ever given. Specs have `id: SPEC-<slug>`, `owner`, `date` and `ticket`; in the folder layout a pending item has `id: P-<slug>`, `type`, `owner` and `date`, and a log entry `date` and `owner`.
 
 The templates are generic and follow a few principles: every fact carries a source, a date and an owner; link instead of duplicating; status documents show their date; what an automated test can verify is a test, not a paragraph; write only what someone will need for a future decision and cannot be derived from the code.
 
@@ -366,9 +368,39 @@ Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` inv
 
 ### `engkit new pendiente [title]` (alias `new pending`)
 
-Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. Options: `--type review|question` (default `question`), `--owner "<name>"`.
+Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. The highest number ever given is kept in the `last_id` frontmatter field, so the number of a [closed](#engkit-pending-list---all---json-and-engkit-pending-close-id) item is never given again. Options: `--type review|question` (default `question`), `--owner "<name>"`.
+
+In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuild---target-claudecursorcodex---with-stranglerdata---layout-filedir---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
 
 Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
+
+### Working with agents: specs, pending items and the log
+
+Two kinds of documents: **durable** ones say how the system is now (ADRs, current design, glossary, log) and **temporary** ones live while a piece of work lasts (specs and pending items). Temporary documents are **deleted** when the work ends: what is worth keeping goes first to an ADR or the current design, and git keeps their history. That keeps the number of files small and the context an agent reads short. Agents query the documents through the CLI (`engkit pending list`, `engkit log --since 30d`) instead of reading them whole; the agent rules template (`AGENTS.md` / `CLAUDE.md`) says so.
+
+#### `engkit new spec "<title>" [--ticket <id>]`
+
+Creates `docs/specs/<slug>.md` (folder: `"specs": { "dir": "..." }` in `.engkit.json`) with `id: SPEC-<slug>`, `owner`, `date` and `ticket`, and the sections goal, scope, plan in small steps, verification, open questions and "on closing" (new decisions to an ADR, design changes to the current design, open questions to the pending items). Keep it to one page: whoever carries it out, a person or an agent, starts a new session reading only that file. Works without `engkit init`.
+
+#### `engkit spec list [--json]` and `engkit spec close <spec> [--force]`
+
+`list` prints each spec with its owner, date and age, unticked boxes and ticket. `close` takes the slug, `SPEC-<slug>` or the path and **deletes** the file, only when every checkbox is ticked (boxes in comments and code blocks do not count); otherwise it lists them and exits `1`. `--force` deletes it anyway and says so. `check` warns (`spec-stale`) about a spec older than `specs.staleDays` (default 30) or without a valid date.
+
+Exit codes: `new spec` `2` invalid title or a spec with that title exists; `spec close` `1` unticked boxes, `2` not found.
+
+#### `engkit pending list [--all] [--json]` and `engkit pending close <ID>`
+
+`list` prints the open items, one line each (`--all` adds the entries marked `closed` of the single file). `close` **deletes** an item: its entry in the single file (keeping `last_id`, so the number is not given again) or its file in the folder layout. It takes `P-07`, `07` or `7`, and `P-<slug>` or `<slug>` in the folder layout, and lists the documents that still mention the item. References to it stay valid: `check` takes the IDs found in git history as existing (see `broken-ref`). Entries marked `status: closed` by hand keep working as before.
+
+Exit code: `0` ok, `2` unknown ID or project not initialized.
+
+#### `engkit new entrada [title]` (alias `new entry`) and `engkit log [--since 30d] [--all] [--json]` (alias `bitacora`)
+
+`new entrada` adds a dated entry with "verified" and "unverified" lists. In the single file it is appended as `## YYYY-MM-DD: title` with an `- owner:` line, and no earlier line is touched; in the folder layout it creates `<folder>/<date>-<slug>.md` with `date` and `owner` in its frontmatter. Write in the log only what git does not keep: facts checked outside the code, agreements, what someone said that is not confirmed.
+
+`engkit log` prints the entries since a date (`30d` by default; `8w`, `6m` or `YYYY-MM-DD`), each with its date, owner, title and facts, leaving out template `TODO` lines. Older entries written as `## YYYY-MM-DD` without a title or owner are read too.
+
+Exit code: `0` ok, `2` invalid `--since`, project not initialized, or the log does not match `layout.log`.
 
 ### `engkit adr accept <ID>`
 
@@ -393,10 +425,11 @@ Verifies the project documents. Output is one line per finding, `file:line  seve
 | `adr-immutable` | error | After acceptance, an ADR only changes `status` → `superseded` and gains `superseded_by`. Any other change (body, `date`, `owner`, `id`, `supersedes`, going back to `proposed`...) is an error |
 | `status-date` | error | Status documents and ADRs have a real `date` (YYYY-MM-DD); the visible "status as of" date matches the frontmatter |
 | `unique-id` | error | No duplicate ADR numbers/ids, `P-xx` or document ids; an ADR's id matches its file number |
-| `broken-ref` | error | Every `ADR-xxxx` and `P-xx` reference (body, `supersedes`, `superseded_by`) points to something that exists. Code blocks, inline code and HTML comments are ignored |
-| `log-append-only` | error | In every version of the log, the earlier lines are unchanged: lines are only added at the end |
-| `pending-owner` | error | Every `open` pending item has an owner |
-| `pending-entry` | error | Pending items have a valid `type`, `status` and `date` |
+| `broken-ref` | error | Every `ADR-xxxx` and `P-xx` (`P-<slug>` in the folder layout) reference (body, `supersedes`, `superseded_by`) points to something that exists, also in specs, pending items and log entries. Code blocks, inline code and HTML comments are ignored. A pending item that was closed counts as existing when its ID is in git history; in a shallow clone an unknown one is a **warning** |
+| `log-append-only` | error | In every version of the log, the earlier lines are unchanged: lines are only added at the end. In the folder layout, a committed entry is never edited or deleted |
+| `log-entry` | error | Folder layout: each log entry has a real `date` (a missing `owner` is a warning) |
+| `pending-owner` | error | Every `open` pending item has an owner (in the folder layout every item is open) |
+| `pending-entry` | error | Pending items have a valid `type`, `status` and `date` (in the folder layout: frontmatter with `type` and `date`; its `id` must be `P-<file name>`) |
 | `todo-field` | error | `owner` and `date` are present and not `TODO` |
 | `frontmatter` | error | Every managed document has frontmatter with an `id` (and an ADR has a valid `status`) |
 | `supersede-coherence` | error | `supersedes`, `superseded_by` and `status: superseded` agree with each other; a superseded ADR has `superseded_by` |
@@ -404,6 +437,7 @@ Verifies the project documents. Output is one line per finding, `file:line  seve
 | `index-stale` | warning | The generated ADR index does not match the ADRs |
 | `git-history` | warning | The git-based rules could not run or cannot be trusted (see below) |
 | `missing-doc` | warning | A document configured in `.engkit.json` does not exist |
+| `spec-stale` | warning | A spec is older than `specs.staleDays` (default 30) or has no valid `date` |
 | `targets-stale` | warning | Only with [targets](#targets-claude-code-cursor-and-codex): the generated files match their sources |
 
 With the optional profiles there are more rules: see [Legacy](#legacy-profile-engkit-init---profile-legacy), [Requirements](#requirements-profile-engkit-init---profile-requirements) and [Rebuild](#rebuild-profile-engkit-init---profile-rebuild).
