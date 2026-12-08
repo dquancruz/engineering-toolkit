@@ -1,3 +1,3 @@
 # CLAUDE.md
 
-Sin frontmatter.
+Sin frontmatter, pero creado por engkit. <!-- engkit:date -->

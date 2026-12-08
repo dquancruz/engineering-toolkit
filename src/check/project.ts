@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { docPath, layoutOf, loadConfig, specsDir, type EngkitConfig, type Layout } from "../config.js";
+import { docPath, isWithout, layoutOf, loadConfig, specsDir, type EngkitConfig, type Layout } from "../config.js";
 import { historicalPendingIds, itemFiles } from "../docs/pending-store.js";
 import { gitState, type GitState } from "./git.js";
 import { parseFrontmatter, type ParsedDoc } from "../docs/frontmatter.js";
@@ -54,6 +54,8 @@ export interface Project {
   logEntries: Doc[];
   /** Temporary specs in the specs folder. */
   specs: Doc[];
+  /** Agent rules files the project had before engkit (no frontmatter, no engkit marker): not checked. */
+  external: string[];
   git: GitState;
   /** IDs of pending items that existed in git history, closed ones included (empty without git). Computed once. */
   closedPendingIds: () => Set<string>;
@@ -101,11 +103,22 @@ export function loadProject(cwd: string): Project {
     if (isDir(cwd, paths[key])) into.push(...readFolder(cwd, paths[key], key === "pending" ? "pending-item" : "log-entry"));
     else missing.push(paths[key]);
   }
+  const external: string[] = [];
   for (const key of [...STATUS_DOC_KEYS, "log"] as const) {
     if ((key === "pending" && pendingLayout === "dir") || (key === "log" && logLayout === "dir")) continue;
+    if (isWithout(config, key)) continue;
     const text = read(cwd, paths[key]);
-    if (text === null) missing.push(paths[key]);
-    else docs.push({ key, file: paths[key], text, fm: parseFrontmatter(text) });
+    if (text === null) {
+      missing.push(paths[key]);
+      continue;
+    }
+    const fm = parseFrontmatter(text);
+    // agent rules the project already had (no frontmatter, no engkit marker) are its own: engkit leaves them alone
+    if ((key === "claude" || key === "agents") && fm === null && !text.includes("engkit:")) {
+      external.push(paths[key]);
+      continue;
+    }
+    docs.push({ key, file: paths[key], text, fm });
   }
   if (read(cwd, paths.decisions) === null) missing.push(paths.decisions);
 
@@ -158,7 +171,7 @@ export function loadProject(cwd: string): Project {
 
   return {
     cwd, paths, docs, adrs, hasAdrTemplate, missing, legacy, sources, rebuild,
-    config, pendingLayout, logLayout, pendingItems, logEntries, specs, git: gitState(cwd), closedPendingIds,
+    config, pendingLayout, logLayout, pendingItems, logEntries, specs, external, git: gitState(cwd), closedPendingIds,
   };
 }
 

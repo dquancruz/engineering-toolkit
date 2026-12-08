@@ -122,7 +122,7 @@ describe("engkit CLI smoke", () => {
   it("prompt: help, non-interactive output on stdout, warnings on stderr, exit 2 without a terminal", () => {
     expect(run(["prompt", "--help"]).stdout).toContain("--allow-secrets");
     const dir = tmpDir();
-    expect(run(["init", "--owner", "Jane Doe"], dir).status).toBe(0);
+    expect(run(["--lang", "es", "init", "--owner", "Jane Doe"], dir).status).toBe(0);
 
     const ok = run(["prompt", "--preset", "review", "--goal", "Review the diff of PR 12", "--done", "`git diff` has no open findings", "--verify", "`git diff`"], dir);
     expect(ok.status).toBe(0);

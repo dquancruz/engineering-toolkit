@@ -75,7 +75,8 @@ describe.each(CASES)("a project made with $version", ({ version, profiles }) => 
     expect(p.run("index").status).toBe(0);
     const r = p.run("check");
     expect(r.status, r.stdout).toBe(0);
-  });
+    // six CLI runs: on a slow macOS runner this passed 5 s
+  }, 60_000);
 
   it("has guards that pass the current checks", () => {
     const p = oldProject(version);

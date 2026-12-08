@@ -26,7 +26,9 @@ describe("loadConfig", () => {
 });
 
 describe("resolveLang", () => {
-  it("defaults to es", () => expect(resolveLang(undefined, {})).toBe("es"));
+  it("defaults to en", () => expect(resolveLang(undefined, {})).toBe("en"));
+  it("keeps Spanish for a project without lang whose paths are the Spanish defaults", () =>
+    expect(resolveLang(undefined, { paths: { log: "BITACORA.md" } })).toBe("es"));
   it("uses the config when there is no flag", () => expect(resolveLang(undefined, { lang: "en" })).toBe("en"));
   it("lets the flag win over the config", () => expect(resolveLang("es", { lang: "en" })).toBe("es"));
   it("rejects unknown languages", () => expect(() => resolveLang("fr", {})).toThrow(/Invalid --lang/));

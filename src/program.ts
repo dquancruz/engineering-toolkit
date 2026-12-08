@@ -1,7 +1,7 @@
 import { Command, Option } from "commander";
 import { readVersion } from "./version.js";
-import { LAYOUTS, loadConfig, resolveLang, type Layout } from "./config.js";
-import { LANGS, type Lang } from "./i18n/index.js";
+import { LAYOUTS, loadConfig, parseWithout, resolveLang, type Layout } from "./config.js";
+import { DEFAULT_LANG, LANGS, type Lang } from "./i18n/index.js";
 import { runAdrAccept } from "./commands/adr.js";
 import { runAiBaselineAdd, type BaselineOptions } from "./commands/ai-baseline.js";
 import { runAiCommit } from "./commands/ai-commit.js";
@@ -52,14 +52,14 @@ export interface Context {
 }
 
 export function createProgram(): Command {
-  const ctx: Context = { lang: "es" };
+  const ctx: Context = { lang: DEFAULT_LANG };
 
   const program = new Command()
     .name("engkit")
     .description("Engineering toolkit: docs templates, prompt builder, git helpers and Jira reports.")
     .version(readVersion(), "-v, --version", "print the version")
     .addOption(
-      new Option("--lang <lang>", "language for templates and messages").choices([...LANGS])
+      new Option("--lang <lang>", "language for templates and messages (default: the project's, else en)").choices([...LANGS])
     )
     .showHelpAfterError()
     // commander throws instead of exiting, so usage errors get the code of engkit (set before the subcommands, which inherit it)
@@ -88,6 +88,7 @@ Exit codes: 0 done or nothing to do, 1 negative result (findings, validation fai
     .option("--with <plans>", "rebuild profile: optional plans, comma separated (strangler, data)")
     .option("--dry-run", "show what would be created or changed and write nothing")
     .addOption(new Option("--layout <layout>", "base profile: dir puts each pending item and each log entry in its own file (stored as \"layout\" in .engkit.json)").choices([...LAYOUTS]))
+    .option("--without <docs>", "base profile: documents the project keeps elsewhere (design, glossary); stored as \"without\" in .engkit.json")
     .option("--codeowners <owners>", "team profile: owners for .github/CODEOWNERS, comma separated (@user, @org/team or emails)")
     .option("--update-guard", "agent profile: replace .claude/hooks/engkit-guard.mjs if it differs (shows a diff first)")
     .addHelpText(
@@ -124,6 +125,10 @@ Layout (--layout): with "file" (the default) the pending items and the log are o
 they are folders (docs/pendientes and docs/bitacora, or docs/pending and docs/log in English) with one file
 per pending item and per log entry, so people working in parallel never edit the same file.
 
+In a project that already has its own documents, --without design,glossary leaves those out: init does not
+create them, check does not expect them and the templates do not link them. A CLAUDE.md or AGENTS.md that
+was already there with no frontmatter is the project's own: check leaves it alone.
+
 Existing files are never overwritten: they are reported and skipped.
 The language and the path of each document are stored in .engkit.json,
 and "engkit new" and "engkit index" read the paths from there.
@@ -135,11 +140,12 @@ Examples:
   engkit init --profile agent --yes
   engkit init --profile base,agent --target claude,cursor,codex
   engkit init --layout dir
+  engkit init --layout dir --without design,glossary
   engkit init --profile team --codeowners "@org/leads"
 
-Exit code: 0 ok, 2 invalid --profile, --with, --layout, --codeowners or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
+Exit code: 0 ok, 2 invalid --profile, --with, --layout, --without, --codeowners or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
     )
-    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string; layout?: Layout; codeowners?: string }) => {
+    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string; layout?: Layout; codeowners?: string; without?: string }) => {
       const profiles: Profile[] = parseProfiles(opts.profile);
       process.exitCode = await runInitProfiles(ctx.lang, {
         profiles,
@@ -148,6 +154,7 @@ Exit code: 0 ok, 2 invalid --profile, --with, --layout, --codeowners or settings
         agent: opts.agent,
         ...(opts.layout !== undefined ? { layout: opts.layout } : {}),
         ...(opts.codeowners !== undefined ? { codeowners: parseCodeowners(opts.codeowners) } : {}),
+        ...(opts.without !== undefined ? { without: parseWithout(opts.without) } : {}),
         ...(opts.yes ? { yes: true } : {}),
         ...(opts.dryRun ? { dryRun: true } : {}),
         ...(opts.updateGuard ? { updateGuard: true } : {}),

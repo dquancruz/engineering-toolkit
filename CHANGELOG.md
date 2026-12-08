@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.16.0] - 2026-12-08
+
+### Breaking changes
+
+- make English the default language (d92626e)
+  commands run outside a project (checklist, prompt) and projects without "lang" whose paths are not the Spanish defaults now get English instead of Spanish.
+
+### Features
+
+- **new:** add engkit new hld, a high-level design template with operational safeguards (3e165ee)
+- support projects that already have their own documents (b014075)
+
 ## [v0.15.0] - 2026-12-08
 
 ### Features
