@@ -15,10 +15,11 @@ import { generateIndex } from "./index-cmd.js";
 import { runInitLegacy } from "./legacy.js";
 import { REBUILD_EXTRAS, runInitRebuild, runInitRequirements, type RebuildExtra } from "./rebuild.js";
 import { UsageError } from "../errors.js";
+import { installTaskSkills, installTeamProfile } from "../team/install.js";
 
 export { AGENT_CHOICES };
 
-export const PROFILES = ["base", "agent", "legacy", "requirements", "rebuild"] as const;
+export const PROFILES = ["base", "agent", "legacy", "requirements", "rebuild", "team"] as const;
 export type Profile = (typeof PROFILES)[number];
 
 /** Parses `--profile base,agent`. */
@@ -60,6 +61,8 @@ export interface InitProfilesOptions extends InitOptions {
   updateGuard?: boolean;
   /** Optional plans of the rebuild profile. */
   extras?: RebuildExtra[];
+  /** Team profile: owners written in .github/CODEOWNERS. */
+  codeowners?: string[];
   interactive?: boolean;
   confirm?: (message: string) => Promise<boolean>;
 }
@@ -110,7 +113,7 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
     const isFile = (fs.existsSync(abs) && !fs.statSync(abs).isDirectory()) || paths[key].endsWith(".md");
     if (folders[key] === "dir" && isFile) {
       throw new UsageError(
-        `${paths[key]} is a single file; the folder layout needs a folder. Move its entries by hand (or wait for "engkit layout migrate"), ` +
+        `${paths[key]} is a single file; the folder layout needs a folder. Run "engkit layout migrate" to move its entries, ` +
           `or leave out --layout.`
       );
     }
@@ -210,7 +213,13 @@ export async function runInitProfiles(lang: Lang, options: InitProfilesOptions =
       console.log(`note: removed target(s) ${removed.join(", ")}: their hooks and subagents stay; delete them if you no longer want them.`);
     }
   }
-  if (profiles.includes("base")) runInit(lang, options);
+  // the team profile needs the base documents; in a new project it puts them in the folder layout
+  const fresh = !loadConfig(cwd).paths;
+  const team = profiles.includes("team");
+  if (!team && options.codeowners !== undefined) throw new UsageError('--codeowners only applies to "--profile team".');
+  if (profiles.includes("base") || (team && fresh)) {
+    runInit(lang, { ...options, ...(team && fresh && options.layout === undefined ? { layout: "dir" as const } : {}) });
+  }
   if (profiles.includes("legacy")) runInitLegacy(lang, options);
   if (profiles.includes("requirements")) runInitRequirements(lang, options);
   if (profiles.includes("rebuild")) {
@@ -232,9 +241,22 @@ export async function runInitProfiles(lang: Lang, options: InitProfilesOptions =
     code = result.code;
   }
 
-  // generated files, only for projects that chose targets: without them everything is as before
+  // the task skills (only with the team profile: an agent profile without it stays as before)
+  let skillsCreated = false;
+  if (code === 0 && team) {
+    skillsCreated = installTaskSkills(lang, { cwd, ...(options.dryRun ? { dryRun: true } : {}) }).created.length > 0;
+  }
+  if (team && code === 0) {
+    installTeamProfile(lang, { cwd, ...(options.dryRun ? { dryRun: true } : {}), ...(options.codeowners ? { codeowners: options.codeowners } : {}) });
+    const config = loadConfig(cwd);
+    if (!fresh && (layoutOf(config, "pending") === "file" || layoutOf(config, "log") === "file")) {
+      console.log('note: the pending items or the log are a single file; in a team, "engkit layout migrate" gives one file per item so people do not edit the same file.');
+    }
+  }
+
+  // generated files, for projects that chose targets or got new skills: otherwise everything is as before
   const targets = options.targets ?? loadConfig(cwd).targets;
-  if (targets && code === 0) {
+  if ((targets || skillsCreated) && code === 0) {
     if (options.dryRun) console.log('dry-run: the files generated from sources are not listed; see "engkit sync --dry-run" afterwards');
     else {
       const synced = await runSync(lang, {

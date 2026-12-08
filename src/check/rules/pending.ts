@@ -47,8 +47,12 @@ function checkPendingFolder(project: Project, report: Report): void {
       continue;
     }
     const item = parsePendingFile(doc.file, doc.text);
-    const expected = `P-${path.posix.basename(doc.file, ".md")}`;
-    if (item.id !== expected) {
+    const stem = path.posix.basename(doc.file, ".md");
+    const expected = `P-${stem}`;
+    // items moved by "engkit layout migrate" keep their number: P-07 in 07-<slug>.md
+    const number = /^P-(\d+)$/.exec(item.id)?.[1];
+    const migrated = number !== undefined && (stem === number || stem.startsWith(`${number}-`));
+    if (item.id !== expected && !migrated) {
       report({ rule: "unique-id", file: doc.file, line: fieldLine(doc.text, "id"), message: `The id (${item.id}) does not match the file name (${expected}).` });
     }
     if (!item.type || !TYPES.includes(item.type)) {

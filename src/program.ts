@@ -1,5 +1,5 @@
 import { Command, Option } from "commander";
-import { readFileSync } from "node:fs";
+import { readVersion } from "./version.js";
 import { LAYOUTS, loadConfig, resolveLang, type Layout } from "./config.js";
 import { LANGS, type Lang } from "./i18n/index.js";
 import { runAdrAccept } from "./commands/adr.js";
@@ -30,13 +30,12 @@ import { PENDING_TYPES, runNewAdr, runNewPending, type PendingType } from "./com
 import { runNewSpec, runSpecClose, runSpecList } from "./commands/spec.js";
 import { runPendingClose, runPendingList } from "./commands/pending.js";
 import { runLog, runNewLogEntry } from "./commands/log.js";
+import { runLayoutMigrate } from "./commands/layout.js";
+import { parseCodeowners } from "./team/install.js";
 
 const collect = (value: string, previous: string[]) => [...previous, value];
 
-export function readVersion(): string {
-  const pkg = new URL("../package.json", import.meta.url);
-  return (JSON.parse(readFileSync(pkg, "utf-8")) as { version: string }).version;
-}
+export { readVersion };
 
 /** Language resolved for the current invocation (flag > .engkit.json > es). */
 export interface Context {
@@ -80,6 +79,7 @@ Exit codes: 0 done or nothing to do, 1 negative result (findings, validation fai
     .option("--with <plans>", "rebuild profile: optional plans, comma separated (strangler, data)")
     .option("--dry-run", "show what would be created or changed and write nothing")
     .addOption(new Option("--layout <layout>", "base profile: dir puts each pending item and each log entry in its own file (stored as \"layout\" in .engkit.json)").choices([...LAYOUTS]))
+    .option("--codeowners <owners>", "team profile: owners for .github/CODEOWNERS, comma separated (@user, @org/team or emails)")
     .option("--update-guard", "agent profile: replace .claude/hooks/engkit-guard.mjs if it differs (shows a diff first)")
     .addHelpText(
       "after",
@@ -98,6 +98,13 @@ Profiles:
          and the sources register (F-xx) it shares with legacy. Works without legacy, for new systems.
   rebuild  requirements + legacy (added when missing) + the rebuild plan, its vertical slices and the test
          plan. --with strangler adds the single-writer plan; --with data the data migration plan.
+  team   additive: the task-plan and task-done skills, CONTRIBUTING.md (how people and agents work), .github/pull_request_template.md,
+         .github/CODEOWNERS for the ADRs and the agent rules (--codeowners), the personal settings in
+         .gitignore and .github/workflows/engkit-check.yml. In a new project it also creates the base
+         documents with --layout dir.
+
+The team profile also adds the task-plan and task-done skills to .agents/skills/ ("engkit sync" makes the
+files each tool reads). It works for a single person too.
 
 Targets (--target): with claude alone (the default) everything is as described above. cursor adds
 .cursor/hooks.json; codex adds .codex/hooks.json, .codex/rules/engkit.rules and .codex/agents/*.toml. With
@@ -119,10 +126,11 @@ Examples:
   engkit init --profile agent --yes
   engkit init --profile base,agent --target claude,cursor,codex
   engkit init --layout dir
+  engkit init --profile team --codeowners "@org/leads"
 
-Exit code: 0 ok, 2 invalid --profile, --with, --layout or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
+Exit code: 0 ok, 2 invalid --profile, --with, --layout, --codeowners or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
     )
-    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string; layout?: Layout }) => {
+    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string; layout?: Layout; codeowners?: string }) => {
       const profiles: Profile[] = parseProfiles(opts.profile);
       process.exitCode = await runInitProfiles(ctx.lang, {
         profiles,
@@ -130,6 +138,7 @@ Exit code: 0 ok, 2 invalid --profile, --with, --layout or settings.json, or no t
         owner: opts.owner,
         agent: opts.agent,
         ...(opts.layout !== undefined ? { layout: opts.layout } : {}),
+        ...(opts.codeowners !== undefined ? { codeowners: parseCodeowners(opts.codeowners) } : {}),
         ...(opts.yes ? { yes: true } : {}),
         ...(opts.dryRun ? { dryRun: true } : {}),
         ...(opts.updateGuard ? { updateGuard: true } : {}),
@@ -524,6 +533,30 @@ Examples:
     )
     .action((opts: { since: string; all?: boolean; json?: boolean }) => {
       runLog({ since: opts.since, all: opts.all === true, json: opts.json === true });
+    });
+
+  const layout = program.command("layout").description("Layout of the pending items and the log");
+
+  layout
+    .command("migrate")
+    .description("Move the pending items and the log from one file each to one file per item and per entry")
+    .option("--dry-run", "show what would be created, deleted and changed, and write nothing")
+    .addHelpText(
+      "after",
+      `
+Each open pending item becomes <folder>/<number>-<slug>.md and keeps its ID (P-07), so references stay
+valid; closed entries are left out (git keeps them). Each log entry becomes <folder>/<date>-<slug>.md with
+its date and owner in the frontmatter. The single files are deleted, .engkit.json gets "layout" and
+"layout.previous" (whose history still counts for closed items), and the links of CLAUDE.md and AGENTS.md
+are updated. Folders: docs/pendientes and docs/bitacora (docs/pending and docs/log in English).
+
+Exit code: 0 done or nothing to do, 2 project not initialized, a document missing, or a folder in the way.
+
+Example:
+  engkit layout migrate --dry-run`
+    )
+    .action((opts: { dryRun?: boolean }) => {
+      process.exitCode = runLayoutMigrate({ dryRun: opts.dryRun === true });
     });
 
   const adr = program.command("adr").description("Change the state of an ADR");

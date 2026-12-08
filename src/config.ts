@@ -36,7 +36,7 @@ export interface EngkitConfig {
   /** `engkit scaffold`: where its templates are; relative to the project, absolute or starting with "~". */
   scaffold?: { templatesDir: string };
   /** One file per pending item or log entry ("dir") instead of a single file ("file", the default). */
-  layout?: Partial<Record<LayoutDoc, Layout>>;
+  layout?: LayoutConfig;
   /** Temporary specs (`engkit new spec`). */
   specs?: SpecsConfig;
 }
@@ -45,6 +45,11 @@ export const LAYOUTS = ["file", "dir"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 export const LAYOUT_DOCS = ["pending", "log"] as const;
 export type LayoutDoc = (typeof LAYOUT_DOCS)[number];
+
+export type LayoutConfig = Partial<Record<LayoutDoc, Layout>> & {
+  /** The single files used before `engkit layout migrate`, whose history still holds closed pending items. */
+  previous?: Partial<Record<LayoutDoc, string>>;
+};
 
 /** Whether `paths.pending` / `paths.log` is a single file or a folder with one file per item. */
 export function layoutOf(config: EngkitConfig, doc: LayoutDoc): Layout {
@@ -63,15 +68,24 @@ export const DEFAULT_SPEC_STALE_DAYS = 30;
 export const specsDir = (config: EngkitConfig): string => config.specs?.dir ?? DEFAULT_SPECS_DIR;
 export const specStaleDays = (config: EngkitConfig): number => config.specs?.staleDays ?? DEFAULT_SPEC_STALE_DAYS;
 
-function validateLayout(value: unknown): Partial<Record<LayoutDoc, Layout>> {
+function validateLayout(value: unknown): LayoutConfig {
   const fail = (message: string): never => {
     throw new UsageError(`Invalid ${CONFIG_FILE}: ${message}`);
   };
   if (typeof value !== "object" || value === null || Array.isArray(value)) fail('"layout" must be an object');
   const raw = value as Record<string, unknown>;
-  const unknown = Object.keys(raw).filter((k) => !(LAYOUT_DOCS as readonly string[]).includes(k));
-  if (unknown.length > 0) fail(`unknown key(s) in "layout": ${unknown.join(", ")}. Valid keys: ${LAYOUT_DOCS.join(", ")}`);
-  const out: Partial<Record<LayoutDoc, Layout>> = {};
+  const unknown = Object.keys(raw).filter((k) => k !== "previous" && !(LAYOUT_DOCS as readonly string[]).includes(k));
+  if (unknown.length > 0) fail(`unknown key(s) in "layout": ${unknown.join(", ")}. Valid keys: ${LAYOUT_DOCS.join(", ")}, previous`);
+  const out: LayoutConfig = {};
+  const previous = raw["previous"];
+  if (previous !== undefined) {
+    if (typeof previous !== "object" || previous === null || Array.isArray(previous)) fail('"layout.previous" must be an object');
+    const prev = previous as Record<string, unknown>;
+    const bad = Object.keys(prev).filter((k) => !(LAYOUT_DOCS as readonly string[]).includes(k));
+    if (bad.length > 0) fail(`unknown key(s) in "layout.previous": ${bad.join(", ")}. Valid keys: ${LAYOUT_DOCS.join(", ")}`);
+    out.previous = {};
+    for (const doc of LAYOUT_DOCS) if (prev[doc] !== undefined) out.previous[doc] = validatePath(doc, prev[doc], "layout.previous.");
+  }
   for (const doc of LAYOUT_DOCS) {
     const v = raw[doc];
     if (v === undefined) continue;
