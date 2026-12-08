@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { loadConfig, specsDir, targetsOf } from "../config.js";
+import { isWithout, loadConfig, specsDir, targetsOf } from "../config.js";
 import { DEFAULT_PATHS, relativeLink, type DocPaths } from "../docs/files.js";
-import { render } from "../docs/render.js";
+import { OMITTED, dropOmitted, render } from "../docs/render.js";
 import { UsageError } from "../errors.js";
 import { readTemplate, templatesRoot, type Lang } from "../i18n/index.js";
 import { readVersion } from "../version.js";
@@ -124,18 +124,19 @@ export function installTeamProfile(lang: Lang, options: TeamOptions = {}): Files
   const contributing = "CONTRIBUTING.md";
   const link = (to: string) => relativeLink(contributing, to);
 
+  const omit = (doc: "design" | "glossary", value: string) => (isWithout(config, doc) ? OMITTED : value);
   create(
     w,
     contributing,
-    render(readTemplate(lang, "contributing.md"), {
+    dropOmitted(render(readTemplate(lang, "contributing.md"), {
       rules_name: path.posix.basename(rules),
       rules_link: link(rules),
       decisions_link: link(paths.decisions),
-      design_link: link(paths.design),
+      design_link: omit("design", link(paths.design)),
       pending_link: link(paths.pending),
       log_link: link(paths.log),
       specs_dir: specsDir(config),
-    })
+    }))
   );
   create(w, ".github/pull_request_template.md", readTemplate(lang, "pull-request.md"));
   create(w, ".github/CODEOWNERS", codeowners(lang, paths, options.codeowners));

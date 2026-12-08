@@ -39,6 +39,24 @@ export interface EngkitConfig {
   layout?: LayoutConfig;
   /** Temporary specs (`engkit new spec`). */
   specs?: SpecsConfig;
+  /** Base documents this project does without (it keeps that information elsewhere). */
+  without?: OptionalDoc[];
+}
+
+/** Base documents a project can do without: `init` does not create them and `check` does not expect them. */
+export const OPTIONAL_DOCS = ["glossary", "design"] as const;
+export type OptionalDoc = (typeof OPTIONAL_DOCS)[number];
+
+export const isWithout = (config: EngkitConfig, doc: string): boolean => (config.without ?? []).includes(doc as OptionalDoc);
+
+/** Parses `--without design,glossary`. */
+export function parseWithout(value: string): OptionalDoc[] {
+  const docs = value.split(",").map((d) => d.trim()).filter((d) => d !== "");
+  const bad = docs.find((d) => !(OPTIONAL_DOCS as readonly string[]).includes(d));
+  if (bad !== undefined || docs.length === 0) {
+    throw new UsageError(`Invalid --without "${bad ?? value}". Use: ${OPTIONAL_DOCS.join(", ")} (comma separated).`);
+  }
+  return [...new Set(docs)] as OptionalDoc[];
 }
 
 export const LAYOUTS = ["file", "dir"] as const;
@@ -461,6 +479,13 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
   if (data["scaffold"] !== undefined) config.scaffold = validateScaffold(data["scaffold"]);
   if (data["layout"] !== undefined) config.layout = validateLayout(data["layout"]);
   if (data["specs"] !== undefined) config.specs = validateSpecs(data["specs"]);
+  if (data["without"] !== undefined) {
+    const value = data["without"];
+    if (!Array.isArray(value) || value.some((d) => !(OPTIONAL_DOCS as readonly unknown[]).includes(d))) {
+      throw new UsageError(`Invalid ${CONFIG_FILE}: "without" must be a list of: ${OPTIONAL_DOCS.join(", ")}`);
+    }
+    config.without = [...new Set(value as OptionalDoc[])];
+  }
   if (data["legacy"] !== undefined) config.legacy = validateLegacy(data["legacy"]);
   const sources = readSources(data);
   if (sources !== null) config.sources = { doc: sources };
@@ -505,5 +530,16 @@ export function resolveLang(flag: string | undefined, config: EngkitConfig): Lan
     if (!isLang(flag)) throw new UsageError(`Invalid --lang "${flag}". Use "es" or "en".`);
     return flag;
   }
-  return config.lang ?? DEFAULT_LANG;
+  return projectLang(config);
+}
+
+/**
+ * The language of a project: its "lang", else Spanish when its paths are the Spanish defaults (projects made
+ * before "lang" was stored, or before English became the default), else the default (English).
+ */
+export function projectLang(config: EngkitConfig): Lang {
+  if (config.lang) return config.lang;
+  const spanish = ["docs/DECISIONES.md", "BITACORA.md", "docs/pendientes.md", "docs/glosario.md", "docs/diseno-vigente.md"];
+  if (Object.values(config.paths ?? {}).some((p) => spanish.includes(p as string))) return "es";
+  return DEFAULT_LANG;
 }

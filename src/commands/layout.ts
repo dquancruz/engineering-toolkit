@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { visibleText } from "../check/text.js";
-import { CONFIG_FILE, LAYOUT_DOCS, docPath, layoutOf, loadConfig, updateConfigFile, type LayoutDoc } from "../config.js";
+import { CONFIG_FILE, LAYOUT_DOCS, docPath, layoutOf, loadConfig, projectLang, updateConfigFile, type LayoutDoc } from "../config.js";
 import { slugify } from "../docs/adr.js";
 import { todayISO } from "../docs/context.js";
 import { DIR_PATHS, relativeLink } from "../docs/files.js";
@@ -9,7 +9,7 @@ import { yamlScalar } from "../docs/frontmatter.js";
 import { parseLogFile } from "../docs/log-store.js";
 import { parseRegister } from "../docs/register.js";
 import { UsageError } from "../errors.js";
-import { DEFAULT_LANG, type Lang } from "../i18n/index.js";
+import { type Lang } from "../i18n/index.js";
 
 export interface MigrateOptions {
   cwd?: string;
@@ -106,7 +106,7 @@ export function runLayoutMigrate(options: MigrateOptions = {}): number {
   const out = (line: string) => console.log(dryRun ? `would ${line}` : line);
   const config = loadConfig(cwd);
   if (!fs.existsSync(path.join(cwd, CONFIG_FILE)) || !config.paths) throw new UsageError('The project is not initialized. Run "engkit init" first.');
-  const lang = config.lang ?? DEFAULT_LANG;
+  const lang = projectLang(config);
   const today = options.today ?? todayISO();
 
   const todo = LAYOUT_DOCS.filter((doc) => layoutOf(config, doc) === "file");

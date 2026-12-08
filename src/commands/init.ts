@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, LAYOUT_DOCS, layoutOf, loadConfig, migrateSourcesConfig, targetsOf, updateConfigFile, type Layout, type Target } from "../config.js";
+import { CONFIG_FILE, LAYOUT_DOCS, layoutOf, type OptionalDoc, loadConfig, migrateSourcesConfig, targetsOf, updateConfigFile, type Layout, type Target } from "../config.js";
 import { claudeImportsAgents, wantsAgentsPrimary } from "../targets/layout.js";
 import { claudeImport } from "../targets/migrate.js";
 import { runSync } from "./sync.js";
 import { resolveOwner, todayISO, type DocOptions } from "../docs/context.js";
 import { DEFAULT_PATHS, DIR_PATHS, DOC_KEYS, TEMPLATE_DOCS, relativeLink, type DocPaths } from "../docs/files.js";
 import { yamlScalar } from "../docs/frontmatter.js";
-import { render } from "../docs/render.js";
+import { OMITTED, dropOmitted, render } from "../docs/render.js";
 import type { Lang } from "../i18n/index.js";
 import { readTemplate } from "../i18n/index.js";
 import { AGENT_CHOICES, installAgentProfile, type AgentChoice } from "../agent/install.js";
@@ -49,6 +49,8 @@ export interface InitOptions extends DocOptions {
   profiles?: Profile[];
   /** "dir": one file per pending item and per log entry (stored as "layout" in .engkit.json). */
   layout?: Layout;
+  /** Base documents the project does without (stored as "without" in .engkit.json). */
+  without?: OptionalDoc[];
   /** Print what would be created and write nothing. */
   dryRun?: boolean;
   /** `--target`: stored in `.engkit.json`. Without it, what is stored there (claude). */
@@ -73,8 +75,8 @@ export interface InitResult {
 }
 
 /** Placeholders available to every template, with links relative to `file`. */
-function templateVars(file: string, paths: DocPaths, owner: string, date: string): Record<string, string> {
-  const link = (to: string) => relativeLink(file, to);
+function templateVars(file: string, paths: DocPaths, owner: string, date: string, without: readonly string[] = []): Record<string, string> {
+  const link = (to: string) => (Object.entries(paths).some(([k, p]) => p === to && without.includes(k)) ? OMITTED : relativeLink(file, to));
   return {
     date,
     owner,
@@ -119,6 +121,7 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
     }
   }
 
+  const without = [...new Set([...(existing.without ?? []), ...(options.without ?? [])])];
   const dryRun = options.dryRun === true;
   const hadConfig = fs.existsSync(path.join(cwd, CONFIG_FILE));
   if (!dryRun) {
@@ -129,6 +132,7 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
       ...(options.layout !== undefined
         ? { layout: { ...(raw["layout"] as object | undefined), pending: options.layout, log: options.layout } }
         : {}),
+      ...(without.length > 0 ? { without } : {}),
     }));
   }
   console.log(`${dryRun ? "would " : ""}${hadConfig ? "update" : "create"}  ${CONFIG_FILE}`);
@@ -164,10 +168,11 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
   }
   for (const { key, template } of TEMPLATE_DOCS) {
     if ((key === "pending" || key === "log") && folders[key] === "dir") continue;
+    if ((without as readonly string[]).includes(key)) continue;
     const file = paths[key];
-    const vars = templateVars(file, paths, owner, date);
+    const vars = templateVars(file, paths, owner, date, without);
     if (agentsPrimary && key === "claude") write(file, claudeImport(lang, paths, { date, owner_yaml: vars["owner_yaml"]! }));
-    else write(file, render(readTemplate(lang, agentsPrimary && key === "agents" ? "agents-main.md" : template), vars));
+    else write(file, dropOmitted(render(readTemplate(lang, agentsPrimary && key === "agents" ? "agents-main.md" : template), vars)));
   }
   if (wantsAgentsPrimary(targets) && !agentsPrimary && !claudeImportsAgents(cwd, paths.claude, paths.agents) && !dryRun) {
     console.log(
