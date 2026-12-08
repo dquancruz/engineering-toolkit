@@ -31,8 +31,104 @@ export interface EngkitConfig {
   rebuild?: RebuildPaths;
   /** `engkit ai`: off unless `enabled` is true. */
   ai?: AiConfig;
+  /** The agent tools engkit writes files for (default: claude). */
+  targets?: Target[];
   /** `engkit scaffold`: where its templates are; relative to the project, absolute or starting with "~". */
   scaffold?: { templatesDir: string };
+  /** One file per pending item or log entry ("dir") instead of a single file ("file", the default). */
+  layout?: LayoutConfig;
+  /** Temporary specs (`engkit new spec`). */
+  specs?: SpecsConfig;
+}
+
+export const LAYOUTS = ["file", "dir"] as const;
+export type Layout = (typeof LAYOUTS)[number];
+export const LAYOUT_DOCS = ["pending", "log"] as const;
+export type LayoutDoc = (typeof LAYOUT_DOCS)[number];
+
+export type LayoutConfig = Partial<Record<LayoutDoc, Layout>> & {
+  /** The single files used before `engkit layout migrate`, whose history still holds closed pending items. */
+  previous?: Partial<Record<LayoutDoc, string>>;
+};
+
+/** Whether `paths.pending` / `paths.log` is a single file or a folder with one file per item. */
+export function layoutOf(config: EngkitConfig, doc: LayoutDoc): Layout {
+  return config.layout?.[doc] ?? "file";
+}
+
+export interface SpecsConfig {
+  /** Folder of the specs (default: docs/specs). */
+  dir?: string;
+  /** Days after which `check` warns about a spec (default: 30). */
+  staleDays?: number;
+}
+
+export const DEFAULT_SPECS_DIR = "docs/specs";
+export const DEFAULT_SPEC_STALE_DAYS = 30;
+export const specsDir = (config: EngkitConfig): string => config.specs?.dir ?? DEFAULT_SPECS_DIR;
+export const specStaleDays = (config: EngkitConfig): number => config.specs?.staleDays ?? DEFAULT_SPEC_STALE_DAYS;
+
+function validateLayout(value: unknown): LayoutConfig {
+  const fail = (message: string): never => {
+    throw new UsageError(`Invalid ${CONFIG_FILE}: ${message}`);
+  };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) fail('"layout" must be an object');
+  const raw = value as Record<string, unknown>;
+  const unknown = Object.keys(raw).filter((k) => k !== "previous" && !(LAYOUT_DOCS as readonly string[]).includes(k));
+  if (unknown.length > 0) fail(`unknown key(s) in "layout": ${unknown.join(", ")}. Valid keys: ${LAYOUT_DOCS.join(", ")}, previous`);
+  const out: LayoutConfig = {};
+  const previous = raw["previous"];
+  if (previous !== undefined) {
+    if (typeof previous !== "object" || previous === null || Array.isArray(previous)) fail('"layout.previous" must be an object');
+    const prev = previous as Record<string, unknown>;
+    const bad = Object.keys(prev).filter((k) => !(LAYOUT_DOCS as readonly string[]).includes(k));
+    if (bad.length > 0) fail(`unknown key(s) in "layout.previous": ${bad.join(", ")}. Valid keys: ${LAYOUT_DOCS.join(", ")}`);
+    out.previous = {};
+    for (const doc of LAYOUT_DOCS) if (prev[doc] !== undefined) out.previous[doc] = validatePath(doc, prev[doc], "layout.previous.");
+  }
+  for (const doc of LAYOUT_DOCS) {
+    const v = raw[doc];
+    if (v === undefined) continue;
+    if (!(LAYOUTS as readonly unknown[]).includes(v)) fail(`"layout.${doc}" must be one of: ${LAYOUTS.join(", ")}`);
+    out[doc] = v as Layout;
+  }
+  return out;
+}
+
+function validateSpecs(value: unknown): SpecsConfig {
+  const fail = (message: string): never => {
+    throw new UsageError(`Invalid ${CONFIG_FILE}: ${message}`);
+  };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) fail('"specs" must be an object');
+  const raw = value as Record<string, unknown>;
+  const unknown = Object.keys(raw).filter((k) => k !== "dir" && k !== "staleDays");
+  if (unknown.length > 0) fail(`unknown key(s) in "specs": ${unknown.join(", ")}. Valid keys: dir, staleDays`);
+  const out: SpecsConfig = {};
+  if (raw["dir"] !== undefined) out.dir = validatePath("dir", raw["dir"], "specs.");
+  if (raw["staleDays"] !== undefined) {
+    const days = raw["staleDays"];
+    if (!Number.isInteger(days) || (days as number) < 1) fail('"specs.staleDays" must be a positive whole number');
+    out.staleDays = days as number;
+  }
+  return out;
+}
+
+export const TARGETS = ["claude", "cursor", "codex"] as const;
+export type Target = (typeof TARGETS)[number];
+
+export const AI_PROVIDERS = ["anthropic", "codex"] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
+/** The targets of the project, in a fixed order; without the setting, Claude Code only (as before 0.13.0). */
+export function targetsOf(config: EngkitConfig): Target[] {
+  return config.targets ?? ["claude"];
+}
+
+function validateTargets(value: unknown): Target[] {
+  if (!Array.isArray(value) || value.length === 0 || !value.every((t) => (TARGETS as readonly unknown[]).includes(t))) {
+    throw new UsageError(`Invalid ${CONFIG_FILE}: "targets" must be a non-empty list of: ${TARGETS.join(", ")}`);
+  }
+  return TARGETS.filter((t) => value.includes(t));
 }
 
 export const AI_LANGUAGES = ["auto", "es", "en"] as const;
@@ -40,6 +136,8 @@ export type AiLanguage = (typeof AI_LANGUAGES)[number];
 
 export interface AiConfig {
   enabled: boolean;
+  /** Who writes the text (default: anthropic). */
+  provider?: AiProvider;
   model?: string;
   /** Language of the generated text; "auto" follows the repository's commits. */
   language?: AiLanguage;
@@ -53,7 +151,7 @@ export interface AiConfig {
 
 /** Above this the SDK refuses a non-streaming request. */
 export const MAX_OUTPUT_TOKENS_LIMIT = 16_000;
-const AI_KEYS = ["enabled", "model", "language", "maxDiffChars", "maxOutputTokens", "baseBranch"];
+const AI_KEYS = ["enabled", "provider", "model", "language", "maxDiffChars", "maxOutputTokens", "baseBranch"];
 
 export interface RebuildPaths {
   plan: string;
@@ -211,6 +309,12 @@ function validateAi(value: unknown): AiConfig {
   const { enabled, model, language, maxDiffChars, maxOutputTokens, baseBranch } = raw;
   if (typeof enabled !== "boolean") fail('"ai.enabled" must be true or false');
   const out: AiConfig = { enabled: enabled as boolean };
+  const { provider } = raw;
+  if (provider !== undefined) {
+    if (provider === "cursor") fail('the "cursor" provider is not available yet (see ROADMAP.md of engkit)');
+    if (!(AI_PROVIDERS as readonly unknown[]).includes(provider)) fail(`"ai.provider" must be one of: ${AI_PROVIDERS.join(", ")}`);
+    out.provider = provider as AiProvider;
+  }
   if (model !== undefined) {
     if (typeof model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*$/.test(model)) fail('"ai.model" must be a model ID');
     out.model = model as string;
@@ -351,9 +455,12 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
     config.protectedBranches = protectedBranches as string[];
   }
 
+  if (data["targets"] !== undefined) config.targets = validateTargets(data["targets"]);
   if (data["branch"] !== undefined) config.branch = validateBranch(data["branch"]);
   if (data["ai"] !== undefined) config.ai = validateAi(data["ai"]);
   if (data["scaffold"] !== undefined) config.scaffold = validateScaffold(data["scaffold"]);
+  if (data["layout"] !== undefined) config.layout = validateLayout(data["layout"]);
+  if (data["specs"] !== undefined) config.specs = validateSpecs(data["specs"]);
   if (data["legacy"] !== undefined) config.legacy = validateLegacy(data["legacy"]);
   const sources = readSources(data);
   if (sources !== null) config.sources = { doc: sources };

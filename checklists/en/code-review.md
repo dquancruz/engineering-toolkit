@@ -15,6 +15,10 @@ When to use it: before approving a pull request. Go through the common part and 
 - [ ] Errors are handled and their messages help to understand the failure
 - [ ] Names and style follow the project conventions
 - [ ] CI is green
+- [ ] It does not repeat something that exists: the repository was searched before writing it
+- [ ] What grows with data or traffic is known: no queries in loops, unbounded lists or calls without a timeout
+- [ ] No test was deleted, skipped or weakened to make it pass
+- [ ] Review comments are addressed together, not one per commit
 
 ## Feature <!-- section: feature -->
 

@@ -1,5 +1,32 @@
 # Changelog
 
+## [v0.15.0] - 2026-12-08
+
+### Features
+
+- add the team profile with the task skills, and engkit layout migrate (09ef3ec)
+
+## [v0.14.0] - 2026-12-08
+
+### Features
+
+- add temporary specs, close pending items by deleting them, log queries and a folder layout (ba66259)
+
+## [v0.13.0] - 2026-12-02
+
+### Features
+
+- support Claude Code, Cursor and Codex with --target and engkit sync (8215e10)
+- **ai:** add the codex provider to engkit ai commit and ai pr (4a1721c)
+
+### Fixes
+
+- **agent:** analyze commands of the Shell tool in the guard (6f77814)
+
+### Security
+
+- **agent:** the guard analysed commands only for a tool named `Bash`. Cursor names it `Shell`, also when it runs the Claude Code hooks, so by its documentation a push to a protected branch, a force push, `rm -rf` or a commit on `main` were not blocked there (not reproduced inside Cursor). Update installed projects with `engkit init --profile agent --update-guard`; until then `agent test-guards` warns. Projects that use Cursor should also add it as a target (`--target claude,cursor`)
+
 ## [v0.12.0] - 2026-12-01
 
 ### Breaking changes

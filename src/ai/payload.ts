@@ -73,6 +73,13 @@ export function envValues(root: string, cwd: string, changes: Changes): EnvValue
 }
 
 export const API_KEY_KIND = "your ANTHROPIC_API_KEY";
+export const OTHER_KEY_KIND = "an API key of your environment";
+
+/** Keys of other tools; their values are also looked for. */
+export const OTHER_KEY_VARS = ["OPENAI_API_KEY", "CODEX_API_KEY", "XAI_API_KEY", "CURSOR_API_KEY"];
+
+export const otherKeys = (env: NodeJS.ProcessEnv): string[] =>
+  OTHER_KEY_VARS.map((name) => env[name]?.trim() ?? "").filter((value) => value.length >= 8);
 
 export interface PayloadFinding extends ValueFinding {
   label: string;
@@ -96,7 +103,7 @@ function keyBlock(lines: string[], from: number): string {
  * The secret check of `engkit prompt` over every section; `apiKey` is also looked for. In the diff of a code
  * file an unquoted reference is not a "secret assignment" (see `codeAssignment`); everywhere else it is.
  */
-export function scanPayload(sections: Section[], env: EnvValue[], apiKey?: string): PayloadFinding[] {
+export function scanPayload(sections: Section[], env: EnvValue[], apiKey?: string, others: string[] = []): PayloadFinding[] {
   const key = apiKey !== undefined && apiKey.length >= 8 ? apiKey : undefined;
   return sections.flatMap((s) => {
     const lines = s.text.split("\n");
@@ -110,8 +117,13 @@ export function scanPayload(sections: Section[], env: EnvValue[], apiKey?: strin
         if (l.includes(key)) findings.push({ line: i + 1, kind: API_KEY_KIND, excerpt: "***", value: key });
       });
     }
+    for (const other of others) {
+      lines.forEach((l, i) => {
+        if (l.includes(other)) findings.push({ line: i + 1, kind: OTHER_KEY_KIND, excerpt: "***", value: other });
+      });
+    }
     // a label holds a file name, which could itself be the secret
-    const unsafe = scanLines([s.label], env).length > 0 || (key !== undefined && s.label.includes(key));
+    const unsafe = scanLines([s.label], env).length > 0 || [key, ...others].some((k) => k !== undefined && s.label.includes(k));
     return findings.map((f) => ({
       ...f,
       label: unsafe ? "a file whose name looks like a secret" : s.label,

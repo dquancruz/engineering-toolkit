@@ -19,6 +19,9 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 10 | **AI features**: `engkit ai commit`, `engkit ai pr`, off by default (needs `ANTHROPIC_API_KEY`) | Done |
 | 11 | **The rest**: `engkit mock`, `engkit scaffold` | Done |
 | 12 | **Road to 1.0**: the checklist below | In review |
+| 13 | **Claude Code, Cursor and Codex**: `--target`, `engkit sync`, guards for each tool, `codex` provider of `engkit ai`, handoff presets, notes and checklists | In review |
+| 14 | **Working with agents**: temporary specs (`engkit new spec`, `engkit spec list\|close`, `spec-stale`), pending items closed by deleting them (`engkit pending list\|close`), log entries and queries (`engkit new entrada`, `engkit log`), and an optional folder layout (`init --layout dir`) with one file per pending item and per log entry, so a team never edits the same file | In review |
+| 15 | **Team profile**: `engkit init --profile team` (`task-plan` and `task-done` skills that call the commands of phase 14, CONTRIBUTING.md with the way of working, pull request template, CODEOWNERS for ADRs and agent rules, ignored personal settings, a CI workflow with `engkit check --strict`), `engkit layout migrate` from one file to folders | In review |
 
 ## Road to 1.0
 
@@ -31,6 +34,14 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - [x] License: Apache-2.0, with the `LICENSE` and `NOTICE` files and the `author` field.
 
 ## Decisions
+
+- `--target` defaults to `claude`, and with it alone a project is as before. `AGENTS.md` is the main file (and `CLAUDE.md` imports it) only with `cursor` or `codex`; existing projects move only with `engkit sync --migrate`.
+- Generated files are tracked by hash; a hand edit is replaced only after a confirmation at a terminal. Claude Code gets a pointer to each skill, not a copy or a link (links are fragile on Windows).
+- Codex has no "ask" in hooks: discarding work asks through `.codex/rules` (experimental, prefix match only), so the decision of 0.5.0 to ask rather than block holds.
+- No `check` rule for the trust Codex needs: engkit cannot read it, and a permanent warning would break `--strict`.
+- The `codex` provider runs the CLI in an empty folder with tools disabled; it is documented as a reduction of risk, not a guarantee.
+- The `cursor` provider and its CI example wait: Cursor became Grok Build on 2026-11-30 and the headless documentation had not settled.
+- Phase 13 is additive and does not restart the stability period.
 
 - Exit codes mean the same in every command (since 0.12.0): `0` done or nothing to do, `1` a negative result, `2` it could not run because of usage, input, configuration or a missing requirement, `70` a bug in engkit, `130` cancelled with Ctrl+C (`mock` stops with `0`). An unexpected error never prints its message or any path of the user: it says where to report it.
 
@@ -81,11 +92,32 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - `engkit init` stores the path of every document in `.engkit.json`; other commands read paths from there, not from the language.
 - The log has no `date` in its frontmatter (entries carry their own date), so appending never edits existing lines.
 
+- Phase 14 separates **durable** documents (ADRs, current design, glossary, log) from **temporary** ones (specs and pending items), which are deleted when the work ends: git keeps their history, and what is worth keeping goes to an ADR or the current design first.
+- A spec is one file in `specs.dir` (default `docs/specs`), with id `SPEC-<slug>`. `engkit spec close` deletes it only when every checkbox is ticked (`--force` skips that, and says so). `spec-stale` warns about specs older than `specs.staleDays` (default 30).
+- Closing a pending item deletes it (`engkit pending close`). References to it stay valid: `check` takes the IDs that existed in git history as known. Without full history an unknown `P-` reference is a warning, not an error, because it may be closed. In the single file the highest number used is kept in the `last_id` frontmatter field, so a number is never given twice.
+- `"layout": { "pending": "dir", "log": "dir" }` puts each pending item and each log entry in its own file, so people working in parallel never edit the same file and never get the same number. In that layout the ID of a pending item comes from its title (`P-<slug>`), and every log entry is append-only on its own (editing or deleting a committed entry is a `log-append-only` error). The single file stays the default, and nothing changes for projects without the key.
+- Agents query documents through the CLI instead of reading them whole: `engkit pending list` and `engkit log --since 30d` print short lists, and the agent rules template says so.
+- Phase 14 is built on the branch of phase 13 (it changes the agent rules template that phase 13 adds).
+
+- Phase 15: the task skills are `task-plan` and `task-done` (not `plan` and `done`, which the tools may use for their own commands). They come only with the team profile: an `agent` profile without it stays exactly as before, which the upgrade tests check. They live in `.agents/skills/` and `engkit sync` makes each tool's files.
+- The team profile writes a CI workflow that installs the engkit version that wrote it; CODEOWNERS lines stay commented out until owners are given, so GitHub does not request reviews from `@TODO`.
+- `engkit layout migrate` keeps the numbers of the pending items (`P-07` in `07-<slug>.md`, accepted by `unique-id`), drops closed entries, and keeps the old paths in `layout.previous` so their history still makes references valid.
+
 - One CLI with subcommands; the Jira tools live inside it.
 - Templates and checklists in Spanish and English, selected with `--lang es|en` (default `es`); `engkit init` stores the language in `.engkit.json`.
 - Not published to npm. Main install method: `npm i -g <URL of the .tgz attached to a GitHub Release>`, built by the `release.yml` workflow on `v*` tags. Alternatives: clone + `npm link`, and `npm i github:...` inside a project. `npm i -g github:...` does not complete with npm 11.20.0 (see README, Install).
 - JSON, type converter, regex and JWT utilities are a separate web app, not CLI commands.
 - AI features come last and read `ANTHROPIC_API_KEY`; without it they fail with a clear message.
+
+## Pending after Phase 13 (the owner's: they need real tools or tokens)
+
+- [ ] In Cursor: check that it runs `.cursor/hooks.json` (try `git push origin main`), that an `allow` from a hook does not skip its own approval prompt, and that it reads `.claude/agents`, `.agents/skills` and the `.mdc` rules. See whether skills show twice.
+- [ ] In Cursor: check what it does with the exec-form hook of `.claude/settings.json`.
+- [ ] In Codex: trust a test project, review the hooks with `/hooks`, and try a blocked command, an `apply_patch` on `.env`, a rule that must prompt (also in `codex exec`), the skills and the subagents.
+- [ ] On Windows: the Codex hook command line and the `codex` provider (npm installs `codex.cmd`, which engkit does not start).
+- [ ] A real `engkit ai commit` with `"provider": "codex"`, checking that the CLI reads no files (needs a Codex login).
+- [ ] Try `knowledge/ci-cd/codex-review.md` on a test repository (needs `OPENAI_API_KEY`).
+- [ ] `cursor` provider of `engkit ai` and its CI example, once the headless documentation of Grok Build settles (binary name, output format, login check, key variable). Needs a login or key to try.
 
 ## Future ideas
 

@@ -9,12 +9,14 @@ import { checkRebuildPlan, checkTestPlanStale } from "../check/rules/rebuild.js"
 import { checkRequirements } from "../check/rules/requirements.js";
 import { checkStrangler } from "../check/rules/strangler.js";
 import { checkSources } from "../check/rules/sources.js";
+import { checkTargets } from "../check/rules/targets.js";
 import { todayISO } from "../docs/context.js";
 import { checkFrontmatter, checkStatusDates, checkTodoFields } from "../check/rules/documents.js";
 import { checkAdrDeleted, checkAdrImmutable, checkLogAppendOnly, gitLimitation } from "../check/rules/history.js";
 import { checkUniqueIds } from "../check/rules/ids.js";
 import { checkIndexStale } from "../check/rules/index-stale.js";
 import { checkPending } from "../check/rules/pending.js";
+import { checkLogEntries, checkSpecs } from "../check/rules/workflow.js";
 import { checkReferences, checkSupersedeCoherence } from "../check/rules/refs.js";
 import type { Finding, Report } from "../check/types.js";
 import type { Lang } from "../i18n/index.js";
@@ -59,6 +61,8 @@ export function runCheck(lang: Lang, options: CheckOptions = {}): CheckResult {
   checkReferences(project, report);
   checkSupersedeCoherence(project, report);
   checkPending(project, report);
+  checkLogEntries(project, report);
+  checkSpecs(project, report, options.today ?? todayISO());
   checkIndexStale(project, storedLang, report);
 
   let unverified: number | undefined;
@@ -83,6 +87,8 @@ export function runCheck(lang: Lang, options: CheckOptions = {}): CheckResult {
     checkDataPlan(project, report);
     checkTestPlanStale(project, storedLang, report);
   }
+
+  checkTargets(cwd, storedLang, report);
 
   const git = gitState(cwd);
   const limitation = gitLimitation(git);

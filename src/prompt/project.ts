@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../config.js";
 import { findAdrFile, formatAdrNumber, listAdrs, parseAdrRef } from "../docs/adr.js";
-import { parsePendingEntries } from "../docs/pending.js";
+import { loadPendingItems } from "../docs/pending-store.js";
+import { claudeImportsAgents } from "../targets/layout.js";
 import { visibleText } from "../check/text.js";
 import type { Checklist } from "./checklist.js";
 import { UsageError } from "../errors.js";
@@ -53,18 +54,16 @@ export function loadProjectInfo(cwd: string): ProjectInfo | null {
     .filter((a) => a.status === "accepted")
     .map((a) => ({ id: a.id, file: path.posix.join(paths.adrDir!, a.file), title: a.title }));
 
-  const pendings: ProjectInfo["pendings"] = [];
-  const pendingAbs = path.join(cwd, paths.pending);
-  if (fs.existsSync(pendingAbs)) {
-    for (const e of parsePendingEntries(visibleText(fs.readFileSync(pendingAbs, "utf-8")))) {
-      if (e.fields["status"]?.value === "open") pendings.push({ id: e.id, file: paths.pending, line: e.line, title: e.title });
-    }
-  }
+  const pendings: ProjectInfo["pendings"] = loadPendingItems(cwd, config)
+    .filter((e) => e.status === "open")
+    .map((e) => ({ id: e.id, file: e.file, line: e.line, title: e.title }));
 
   let claude: ProjectInfo["claude"] = null;
   if (paths.claude && fs.existsSync(path.join(cwd, paths.claude))) {
-    const text = fs.readFileSync(path.join(cwd, paths.claude), "utf-8");
-    claude = { file: paths.claude, rules: countRules(text) };
+    // with targets other than Claude Code, CLAUDE.md only imports the document that has the rules
+    const imported = paths.agents !== undefined && claudeImportsAgents(cwd, paths.claude, paths.agents);
+    const file = imported && fs.existsSync(path.join(cwd, paths.agents!)) ? paths.agents! : paths.claude;
+    claude = { file, rules: countRules(fs.readFileSync(path.join(cwd, file), "utf-8")) };
   }
   return { adrs: accepted, pendings, claude, adrDir: paths.adrDir, pendingFile: paths.pending };
 }

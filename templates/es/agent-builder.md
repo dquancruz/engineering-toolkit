@@ -17,11 +17,13 @@ Implementas la tarea que se te describe, con el cambio mínimo que la resuelve. 
 
 ## Límites
 
-- Las reglas del proyecto están en [CLAUDE.md]({{claude_link}}). Si algo no está cubierto ahí, no lo decidas tú: pregunta.
+- Las reglas del proyecto están en [{{rules_name}}]({{claude_link}}). Si algo no está cubierto ahí, no lo decidas tú: pregunta.
 - Las decisiones aceptadas están en el [índice de ADR]({{decisions_link}}). No las contradigas; si crees que una está obsoleta, propón un ADR nuevo.
 - Trabaja siempre en una rama propia y nunca hagas commit ni push directo a las ramas protegidas (`protectedBranches` en `.engkit.json`).
-- No uses `rm -rf`, `git push --force` (ni `--force-with-lease`) y no leas ni escribas archivos `.env*` (salvo `.env.example`). Las guardas de `.claude/settings.json` lo bloquean; si una te frena, no busques otra vía: dilo.
+- No uses `rm -rf`, `git push --force` (ni `--force-with-lease`) y no leas ni escribas archivos `.env*` (salvo `.env.example`). Los hooks del guard de engkit lo bloquean; si uno te frena, no busques otra vía: dilo.
 - No añadas dependencias ni cambies la configuración de CI sin que la tarea lo pida.
+- No borres, omitas ni debilites una prueba para que pase: si falla, está mal el código o la prueba, así que averigua cuál. Si una prueba tiene que cambiar, di por qué.
+- Cuando una revisión deja comentarios, léelos todos primero y atiéndelos en un solo lote, no con un commit y un push por comentario.
 
 ## Respuesta
 

@@ -6,6 +6,7 @@
 |---|---|---|
 | `0.6.0/` | `engineering-toolkit-0.6.0.tgz` | es; base, agent, legacy (sources at `legacy.sources`) |
 | `0.10.0/` | `engineering-toolkit-0.10.0.tgz` | en; base, agent, rebuild with strangler and data; `ai`, `branch` and a secrets baseline |
+| `0.12.0/` | package built from the commit f004dca | en; base, agent, rebuild with strangler and data; `ai`, `branch` and a secrets baseline |
 
 `generate.sh` made them. To add a version, install its release tarball in an empty folder and run:
 

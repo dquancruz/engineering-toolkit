@@ -1,6 +1,6 @@
 import { Command, Option } from "commander";
-import { readFileSync } from "node:fs";
-import { loadConfig, resolveLang } from "./config.js";
+import { readVersion } from "./version.js";
+import { LAYOUTS, loadConfig, resolveLang, type Layout } from "./config.js";
 import { LANGS, type Lang } from "./i18n/index.js";
 import { runAdrAccept } from "./commands/adr.js";
 import { runAiBaselineAdd, type BaselineOptions } from "./commands/ai-baseline.js";
@@ -11,6 +11,8 @@ import { CheckSetupError, formatReport, runCheck } from "./commands/check.js";
 import { runIndex } from "./commands/index-cmd.js";
 import { runEvidenceAdd, runEvidenceUpdate, runNewItem, runRulesIndex, type NewItemOptions } from "./commands/legacy.js";
 import { AGENT_CHOICES, PROFILES, parseExtras, parseProfiles, runInitProfiles, type Profile } from "./commands/init.js";
+import { runSync } from "./commands/sync.js";
+import { parseTargets } from "./targets/layout.js";
 import { runAgentTestGuards } from "./commands/agent.js";
 import { runBranch } from "./commands/branch.js";
 import { runChangelog } from "./commands/changelog.js";
@@ -34,13 +36,15 @@ import {
   type HldRisk,
   type PendingType,
 } from "./commands/new.js";
+import { runNewSpec, runSpecClose, runSpecList } from "./commands/spec.js";
+import { runPendingClose, runPendingList } from "./commands/pending.js";
+import { runLog, runNewLogEntry } from "./commands/log.js";
+import { runLayoutMigrate } from "./commands/layout.js";
+import { parseCodeowners } from "./team/install.js";
 
 const collect = (value: string, previous: string[]) => [...previous, value];
 
-export function readVersion(): string {
-  const pkg = new URL("../package.json", import.meta.url);
-  return (JSON.parse(readFileSync(pkg, "utf-8")) as { version: string }).version;
-}
+export { readVersion };
 
 /** Language resolved for the current invocation (flag > .engkit.json > es). */
 export interface Context {
@@ -79,9 +83,12 @@ Exit codes: 0 done or nothing to do, 1 negative result (findings, validation fai
     .option("--profile <profiles>", `profiles to apply, comma separated (${PROFILES.join(", ")})`, "base")
     .option("--owner <name>", "owner written in the documents (default: git config user.name, else TODO)")
     .addOption(new Option("--agent <agent>", "subagents to create with the agent profile").choices([...AGENT_CHOICES]).default("both"))
-    .option("--yes", "agent profile: write .claude/settings.json without asking")
+    .option("--target <targets>", "tools to write files for, comma separated (claude, cursor, codex); stored in .engkit.json (default: claude)")
+    .option("--yes", "agent profile: write the hook settings without asking")
     .option("--with <plans>", "rebuild profile: optional plans, comma separated (strangler, data)")
     .option("--dry-run", "show what would be created or changed and write nothing")
+    .addOption(new Option("--layout <layout>", "base profile: dir puts each pending item and each log entry in its own file (stored as \"layout\" in .engkit.json)").choices([...LAYOUTS]))
+    .option("--codeowners <owners>", "team profile: owners for .github/CODEOWNERS, comma separated (@user, @org/team or emails)")
     .option("--update-guard", "agent profile: replace .claude/hooks/engkit-guard.mjs if it differs (shows a diff first)")
     .addHelpText(
       "after",
@@ -100,6 +107,22 @@ Profiles:
          and the sources register (F-xx) it shares with legacy. Works without legacy, for new systems.
   rebuild  requirements + legacy (added when missing) + the rebuild plan, its vertical slices and the test
          plan. --with strangler adds the single-writer plan; --with data the data migration plan.
+  team   additive: the task-plan and task-done skills, CONTRIBUTING.md (how people and agents work), .github/pull_request_template.md,
+         .github/CODEOWNERS for the ADRs and the agent rules (--codeowners), the personal settings in
+         .gitignore and .github/workflows/engkit-check.yml. In a new project it also creates the base
+         documents with --layout dir.
+
+The team profile also adds the task-plan and task-done skills to .agents/skills/ ("engkit sync" makes the
+files each tool reads). It works for a single person too.
+
+Targets (--target): with claude alone (the default) everything is as described above. cursor adds
+.cursor/hooks.json; codex adds .codex/hooks.json, .codex/rules/engkit.rules and .codex/agents/*.toml. With
+either of them AGENTS.md holds the rules and CLAUDE.md imports it (in new projects; see "engkit sync
+--migrate" for the others), and the files made from .agents/ are generated ("engkit sync").
+
+Layout (--layout): with "file" (the default) the pending items and the log are one file each. With "dir"
+they are folders (docs/pendientes and docs/bitacora, or docs/pending and docs/log in English) with one file
+per pending item and per log entry, so people working in parallel never edit the same file.
 
 Existing files are never overwritten: they are reported and skipped.
 The language and the path of each document are stored in .engkit.json,
@@ -110,15 +133,21 @@ Examples:
   engkit init --lang en --owner "Jane Doe"
   engkit init --profile base,agent --agent reviewer --dry-run
   engkit init --profile agent --yes
+  engkit init --profile base,agent --target claude,cursor,codex
+  engkit init --layout dir
+  engkit init --profile team --codeowners "@org/leads"
 
-Exit code: 0 ok, 2 invalid --profile, --with or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
+Exit code: 0 ok, 2 invalid --profile, --with, --layout, --codeowners or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
     )
-    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean }) => {
+    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string; layout?: Layout; codeowners?: string }) => {
       const profiles: Profile[] = parseProfiles(opts.profile);
       process.exitCode = await runInitProfiles(ctx.lang, {
         profiles,
+        ...(opts.target !== undefined ? { targets: parseTargets(opts.target) } : {}),
         owner: opts.owner,
         agent: opts.agent,
+        ...(opts.layout !== undefined ? { layout: opts.layout } : {}),
+        ...(opts.codeowners !== undefined ? { codeowners: parseCodeowners(opts.codeowners) } : {}),
         ...(opts.yes ? { yes: true } : {}),
         ...(opts.dryRun ? { dryRun: true } : {}),
         ...(opts.updateGuard ? { updateGuard: true } : {}),
@@ -126,7 +155,30 @@ Exit code: 0 ok, 2 invalid --profile, --with or settings.json, or no terminal to
       });
     });
 
-  const agent = program.command("agent").description("Claude Code agent profile tools");
+  program
+    .command("sync")
+    .description("Regenerate the files of each target from .agents/ and the subagents; a hand edit is never overwritten without asking")
+    .option("--dry-run", "show what would change and write nothing")
+    .option("--check", "write nothing and exit 1 when something is out of date (for CI)")
+    .option("--migrate", "first move the rules of CLAUDE.md to AGENTS.md (shows a diff and asks)")
+    .addHelpText(
+      "after",
+      `
+Sources and what is generated, for the targets in .engkit.json:
+  .agents/skills/<name>/SKILL.md  a pointer in .claude/skills/ (Cursor and Codex read .agents/ themselves)
+  .agents/rules/<name>.md         .claude/rules/*.md, .cursor/rules/*.mdc and, for Codex, an index in AGENTS.md
+  .claude/agents/*.md             .codex/agents/*.toml
+
+A generated file edited by hand is replaced only after its diff and a confirmation at a terminal.
+The hashes of what was written are in .engkit-targets.json: commit it.
+
+Exit code: 0 done or nothing to do, 1 out of date (--check), declined or left as it was, 2 bad input or it cannot be done.`
+    )
+    .action(async (opts: { dryRun?: boolean; check?: boolean; migrate?: boolean }) => {
+      process.exitCode = await runSync(ctx.lang, opts);
+    });
+
+  const agent = program.command("agent").description("Agent profile tools");
 
   agent
     .command("test-guards")
@@ -141,6 +193,9 @@ the guard only receives the text of the command. Checks that blocked cases exit 
 allowed ones exit 0, that commands which discard work are answered with "ask", that the deny and ask rules and "onFailure": "block" are present, that the hook command
 exists and that "claude --version" is at least 2.1.295 (a warning if not).
 It cannot test Claude Code's own permission engine.
+
+With "cursor" or "codex" in the targets it also checks their hook files and runs the guard as each one calls
+it (their events and, for Codex, the configured command line and apply_patch). It cannot start Cursor or Codex.
 
 Exit code: 0 all good, 1 a check failed, 2 the guards are not installed.
 
@@ -177,11 +232,22 @@ Examples:
   create
     .command("pendiente")
     .alias("pending")
-    .description("Add an entry with the next P-xx ID to the pending file")
+    .description("Add a pending item: the next P-xx entry of the pending file, or a P-<slug> file in the folder layout")
     .argument("[title]", "short title of the item")
     .addOption(new Option("--type <type>", "kind of item").choices([...PENDING_TYPES]).default("question"))
     .option("--owner <name>", "owner (default: git config user.name, else TODO)")
-    .addHelpText("after", `\nExample:\n  engkit new pendiente "Confirm retention period" --type question --owner "Jane Doe"\n\nExit code: 0 ok, 2 invalid input or project not initialized.`)
+    .addHelpText(
+      "after",
+      `
+In the single file the entry is appended with the next number (a number is never given twice, also after
+"engkit pending close"). In the folder layout ("layout.pending": "dir") it creates <folder>/<slug>.md and the
+ID is P-<slug>: a title is required.
+
+Example:
+  engkit new pendiente "Confirm retention period" --type question --owner "Jane Doe"
+
+Exit code: 0 ok, 2 invalid input, project not initialized, or (folder layout) no title or an item with that title.`
+    )
     .action((title: string | undefined, opts: { type: PendingType; owner?: string }) => {
       runNewPending(title, ctx.lang, { type: opts.type, owner: opts.owner });
     });
@@ -209,6 +275,49 @@ Examples:
     });
 
   const owner = ["--owner <name>", "owner (default: git config user.name, else TODO)"] as const;
+
+  create
+    .command("spec")
+    .description("Create a temporary spec for one task in docs/specs (deleted with \"engkit spec close\" when it is done)")
+    .argument("<title>", "title of the task")
+    .option("--ticket <id>", "ticket of the task in your tracker (a link or an ID)")
+    .option(...owner)
+    .addHelpText(
+      "after",
+      `
+A spec guides one task while it lasts: goal, scope, small steps, how it is verified, open questions and what
+has to outlive it. The folder is "specs.dir" in .engkit.json (default docs/specs). Works without "engkit init".
+
+Example:
+  engkit new spec "Card payments" --ticket PAY-123   → docs/specs/card-payments.md
+
+Exit code: 0 ok, 2 invalid title or a spec with that title already exists.`
+    )
+    .action((title: string, opts: { owner?: string; ticket?: string }) => {
+      runNewSpec(title, ctx.lang, { owner: opts.owner, ticket: opts.ticket });
+    });
+
+  create
+    .command("entrada")
+    .alias("entry")
+    .description("Add a dated entry to the log (verified and unverified facts)")
+    .argument("[title]", "short title of the entry")
+    .option(...owner)
+    .addHelpText(
+      "after",
+      `
+In the single file the entry is appended at the end and no earlier line is touched. In the folder layout
+("layout.log": "dir") it creates <folder>/<date>-<slug>.md. Write in the log only what git does not keep:
+facts checked outside the code, agreements, what someone said and is not confirmed yet.
+
+Example:
+  engkit new entrada "Provider confirms the rate limit"
+
+Exit code: 0 ok, 2 project not initialized or the log does not match "layout.log".`
+    )
+    .action((title: string | undefined, opts: { owner?: string }) => {
+      runNewLogEntry(title, ctx.lang, { owner: opts.owner });
+    });
 
   create
     .command("rn")
@@ -371,6 +480,116 @@ Examples:
       process.exitCode = runEvidenceUpdate(ids, opts);
     });
 
+  const spec = program.command("spec").description("Temporary specs: list them, close a finished one");
+
+  spec
+    .command("list")
+    .description("List the specs with their owner, age and unticked boxes")
+    .option("--json", "print them as JSON")
+    .addHelpText("after", `\nExit code: 0 ok, 2 invalid .engkit.json.`)
+    .action((opts: { json?: boolean }) => {
+      runSpecList({ json: opts.json === true });
+    });
+
+  spec
+    .command("close")
+    .description("Delete a finished spec (git keeps its history)")
+    .argument("<spec>", "its slug, SPEC-<slug> or its path")
+    .option("--force", "delete it even with unticked boxes")
+    .addHelpText(
+      "after",
+      `
+Every box of the spec has to be ticked first: the open questions and the "on closing" list (decisions to
+ADRs, design changes to the current design, questions still open to the pending items).
+
+Exit code: 0 ok, 1 unticked boxes (nothing deleted), 2 spec not found.
+
+Example:
+  engkit spec close card-payments`
+    )
+    .action((input: string, opts: { force?: boolean }) => {
+      runSpecClose(input, { force: opts.force === true });
+    });
+
+  const pending = program.command("pending").alias("pendientes").description("Pending items: list the open ones, close one");
+
+  pending
+    .command("list")
+    .description("List the open pending items, one line each")
+    .option("--all", "also the entries marked closed (single file)")
+    .option("--json", "print them as JSON")
+    .addHelpText("after", `\nMade for agents too: a short list instead of the whole file.\n\nExit code: 0 ok, 2 project not initialized.`)
+    .action((opts: { all?: boolean; json?: boolean }) => {
+      runPendingList({ all: opts.all === true, json: opts.json === true });
+    });
+
+  pending
+    .command("close")
+    .description("Close a pending item by deleting it (its answer belongs in an ADR or the current design)")
+    .argument("<ID>", "P-07, 07 or 7; P-<slug> or <slug> in the folder layout")
+    .addHelpText(
+      "after",
+      `
+The entry (single file) or the file (folder layout) is deleted. Git keeps the history, and "engkit check"
+takes the IDs found in it as existing, so references to a closed item stay valid. Its number is never
+given again. Mentions of it in other documents are listed.
+
+Exit code: 0 ok, 2 unknown ID or project not initialized.
+
+Example:
+  engkit pending close P-07`
+    )
+    .action((id: string) => {
+      runPendingClose(id);
+    });
+
+  program
+    .command("log")
+    .alias("bitacora")
+    .description("Show the log entries since a date, short (made for agents too)")
+    .option("--since <when>", "30d, 8w, 6m or YYYY-MM-DD", "30d")
+    .option("--all", "every entry, whatever its date")
+    .option("--json", "print them as JSON")
+    .addHelpText(
+      "after",
+      `
+Prints each entry's date, owner and title, and its verified and unverified facts (template TODO lines are
+left out). Use it instead of reading the whole log.
+
+Exit code: 0 ok, 2 invalid --since or project not initialized.
+
+Examples:
+  engkit log
+  engkit log --since 2026-11-01 --json`
+    )
+    .action((opts: { since: string; all?: boolean; json?: boolean }) => {
+      runLog({ since: opts.since, all: opts.all === true, json: opts.json === true });
+    });
+
+  const layout = program.command("layout").description("Layout of the pending items and the log");
+
+  layout
+    .command("migrate")
+    .description("Move the pending items and the log from one file each to one file per item and per entry")
+    .option("--dry-run", "show what would be created, deleted and changed, and write nothing")
+    .addHelpText(
+      "after",
+      `
+Each open pending item becomes <folder>/<number>-<slug>.md and keeps its ID (P-07), so references stay
+valid; closed entries are left out (git keeps them). Each log entry becomes <folder>/<date>-<slug>.md with
+its date and owner in the frontmatter. The single files are deleted, .engkit.json gets "layout" and
+"layout.previous" (whose history still counts for closed items), and the links of CLAUDE.md and AGENTS.md
+are updated. Folders: docs/pendientes and docs/bitacora (docs/pending and docs/log in English).
+
+Exit code: 0 done or nothing to do, 2 project not initialized, a document missing, or a folder in the way.
+
+Example:
+  engkit layout migrate --dry-run`
+    )
+    .action((opts: { dryRun?: boolean }) => {
+      process.exitCode = runLayoutMigrate({ dryRun: opts.dryRun === true });
+    });
+
   const adr = program.command("adr").description("Change the state of an ADR");
 
   adr
@@ -403,8 +622,11 @@ Example:
       "after",
       `
 Rules: adr-immutable, status-date, unique-id, broken-ref, log-append-only, pending-owner,
-pending-entry, todo-field, frontmatter, supersede-coherence, index-stale (warning),
-adr-deleted (warning), git-history (warning), missing-doc (warning).
+pending-entry, todo-field, frontmatter, supersede-coherence, log-entry, index-stale (warning),
+adr-deleted (warning), git-history (warning), missing-doc (warning), spec-stale (warning).
+
+A reference to a pending item that was closed (deleted) is valid when its ID is in git history; in a shallow
+clone an unknown one is a warning.
 
 The git-based rules need history: without git, with a shallow clone, or for changes not
 committed yet they report a warning instead of passing silently. In CI use
@@ -416,6 +638,7 @@ evidence-missing are errors or, for drafts, warnings; rule-untested, test-discar
 defect-untested, rule-deleted, legacy-file and the other evidence-* rules are warnings.
 Evidence whose root is not available is reported as not verified (evidence-unavailable).
 
+With "targets" in .engkit.json: targets-stale (a warning) when a file made by "engkit sync" is out of date.
 Requirements and rebuild profiles add their own rules (see the README), among them constraint-origin,
 single-writer, data-results (errors) and requirement-measurable, rule-unplanned, slice-untested (warnings).
 

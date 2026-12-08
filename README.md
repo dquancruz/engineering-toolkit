@@ -29,6 +29,7 @@ engineering-toolkit/
 │   ├── check/                  engkit check: project loader, git helpers and rules
 │   ├── prompt/                 engkit prompt: checklist parser, warnings, secrets, interactive flow
 │   ├── agent/                  agent profile: settings.json merge, diff, install, guard checks
+│   ├── targets/                Claude Code, Cursor and Codex: hook files, engkit sync and the migration
 │   ├── git/                    git runner and protected branch matching
 │   ├── changelog/              Conventional Commits parser, sections and CHANGELOG.md editing
 │   ├── env/                    .env variable name reader (never returns values)
@@ -40,7 +41,7 @@ engineering-toolkit/
 │   ├── scaffold/               engkit scaffold: template manifest, files and commands
 │   └── commands/               one module per command
 ├── web/                        developer utilities in the browser (separate package, see web/README.md)
-├── templates/                  es/en document templates; agent/guard.mjs is the Claude Code guard hook
+├── templates/                  es/en document templates; agent/ has the guard hook and the Codex rules; team/ the CI workflow of the team profile
 ├── test/                       vitest tests and fixtures
 ├── scripts/                    CI helpers: retried installs and the test of the packed install
 ├── knowledge/                  Reference notes
@@ -65,11 +66,11 @@ The CLI is not published to npm. `dist/` is not versioned, so releases ship a pr
 **Main method: install the tarball from a GitHub Release**
 
 ```bash
-npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.12.0/engineering-toolkit-0.12.0.tgz
+npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.15.0/engineering-toolkit-0.15.0.tgz
 engkit --help
 ```
 
-npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.12.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
+npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.15.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
 
 **Alternative: clone and link** (for development)
 
@@ -172,7 +173,7 @@ Language precedence: `--lang` flag, then `.engkit.json` in the current directory
 { "lang": "en" }
 ```
 
-### `engkit init [--profile base[,agent,legacy,requirements,rebuild]] [--with strangler,data] [--owner "<name>"]`
+### `engkit init [--profile base[,agent,legacy,requirements,rebuild,team]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--codeowners <owners>] [--owner "<name>"]`
 
 Creates the base documents of a project and stores the language and the **path of each document** in `.engkit.json`. `engkit new` and `engkit index` read the paths from that file, not from the language. Existing files are never overwritten: they are reported and skipped.
 
@@ -185,13 +186,15 @@ engkit --lang en init --owner "Jane Doe"
 |---|---|
 | `docs/adr/0000-plantilla.md` / `0000-template.md` | ADR template: context, decision, consequences, alternatives, sources |
 | `BITACORA.md` / `LOG.md` | Append-only log, created with no entries (only the title and an HTML comment with the instructions); each `## YYYY-MM-DD` entry separates verified from unverified |
-| `CLAUDE.md`, `AGENTS.md` | Rules and constraints for coding agents; `AGENTS.md` links to `CLAUDE.md` instead of duplicating it |
+| `CLAUDE.md`, `AGENTS.md` | Rules and constraints for coding agents; `AGENTS.md` links to `CLAUDE.md` instead of duplicating it (with [`--target cursor` or `codex`](#targets-claude-code-cursor-and-codex) it is the other way round) |
 | `docs/glosario.md` / `glossary.md` | Terms, each with source, date and owner |
 | `docs/pendientes.md` / `pending.md` | Open reviews and questions (`P-xx`), each with type, status and owner |
 | `docs/diseno-vigente.md` / `current-design.md` | Minimal current-design skeleton with a visible date |
 | `docs/DECISIONES.md` / `DECISIONS.md` | Generated ADR index (also created by `init`) |
 
 `--owner` takes priority over `git config user.name`; without either, owner fields say `TODO`. Dates are today's date.
+
+**`--layout dir`** (for teams): the pending items and the log become folders, `docs/pendientes/` and `docs/bitacora/` (`docs/pending/` and `docs/log/` in English), with **one file per pending item and per log entry**, so people working in parallel never edit the same file nor get the same number. It is stored as `"layout": { "pending": "dir", "log": "dir" }` in `.engkit.json`; without the key everything is one file, as before. A project whose pending items or log are already a single file is refused: use [`engkit layout migrate`](#engkit-layout-migrate---dry-run). See [Working with agents](#working-with-agents-specs-pending-items-and-the-log).
 
 **Frontmatter.** Every template starts with YAML frontmatter. Keys and status values are the same in Spanish and English (only the body and headings are translated), so tools do not depend on the language:
 
@@ -204,15 +207,36 @@ engkit --lang en init --owner "Jane Doe"
 | `source` | ADR, current design | link or reference to where the information comes from |
 | `supersedes`, `superseded_by` | ADR | an ADR id such as `ADR-0003` (blank when unused) |
 
-The log has only `id` and `owner`: its dates live in each `## YYYY-MM-DD` entry, so appending an entry never edits the frontmatter. Each pending entry (`### P-xx`) lists `type` (`review` \| `question`), `status` (`open` \| `closed`), `owner` and `date`.
+The log has only `id` and `owner`: its dates live in each `## YYYY-MM-DD` entry, so appending an entry never edits the frontmatter. Each pending entry (`### P-xx`) lists `type` (`review` \| `question`), `status` (`open` \| `closed`), `owner` and `date`. The pending file also gets `last_id`, the highest `P-xx` ever given. Specs have `id: SPEC-<slug>`, `owner`, `date` and `ticket`; in the folder layout a pending item has `id: P-<slug>`, `type`, `owner` and `date`, and a log entry `date` and `owner`.
 
 The templates are generic and follow a few principles: every fact carries a source, a date and an owner; link instead of duplicating; status documents show their date; what an automated test can verify is a test, not a paragraph; write only what someone will need for a future decision and cannot be derived from the code.
 
-The `agent`, [`legacy`](#legacy-profile-engkit-init---profile-legacy), [`requirements`](#requirements-profile-engkit-init---profile-requirements) and [`rebuild`](#rebuild-profile-engkit-init---profile-rebuild) profiles are additive.
+The [`team`](#team-profile-engkit-init---profile-team), `agent`, [`legacy`](#legacy-profile-engkit-init---profile-legacy), [`requirements`](#requirements-profile-engkit-init---profile-requirements) and [`rebuild`](#rebuild-profile-engkit-init---profile-rebuild) profiles are additive.
+
+#### Team profile: `engkit init --profile team`
+
+For a project worked on by several people and agents (it works for one person too). Additive; existing files are never overwritten.
+
+| File | Purpose |
+|---|---|
+| `.agents/skills/task-plan/SKILL.md` | Skill to plan a task: context through the CLI, read-only exploration, a one-page spec with `engkit new spec`, and a stop for review |
+| `.agents/skills/task-done/SKILL.md` | Skill to close it: verify, move decisions, design changes, questions and facts to where they stay, `engkit check`, `engkit spec close`, and a pull request summary that separates what the agent did from what was verified |
+| `CONTRIBUTING.md` | The team's agreement: which document holds what and for how long, the cycle of a task, pull requests, shared and personal settings, context and tokens |
+| `.github/pull_request_template.md` | Ticket, spec, what the agent did, what was verified and how, documents checklist |
+| `.github/CODEOWNERS` | Who approves changes to the ADRs, the agent rules and their configuration. With `--codeowners "@user,@org/team"` the lines are active; without it they are commented out with `@TODO` |
+| `.gitignore` | Gets only the missing lines: `CLAUDE.local.md`, `.claude/settings.local.json`, `.engkit.local.json` |
+| `.github/workflows/engkit-check.yml` | `engkit check --strict` on every pull request, with the full history and the engkit version that wrote it |
+
+`engkit sync` then writes the files each tool reads for the skills (for Claude Code, `.claude/skills/<name>/SKILL.md`; Codex and Cursor read `.agents/skills`). The skills are called `task-plan` and `task-done`, not `plan` and `done`, so they do not clash with the tools' own commands. In a new project the profile also creates the base documents with `--layout dir`; in an existing one with single files it suggests `engkit layout migrate`.
+
+```bash
+engkit init --profile team --codeowners "@acme/leads"
+engkit init --profile team,agent --target claude,codex
+```
 
 #### Agent profile: `engkit init --profile agent`
 
-Additive (`--profile base,agent` does both; `agent` alone leaves the documents untouched). It prepares a project for [Claude Code](https://code.claude.com/docs) with minimal guards. Everything below is Claude Code specific; see "What is shared with other tools" at the end of this section.
+Additive (`--profile base,agent` does both; `agent` alone leaves the documents untouched). It prepares a project for coding agents with minimal guards. Everything below describes the default target, [Claude Code](https://code.claude.com/docs); [Cursor and Codex](#targets-claude-code-cursor-and-codex) come after it.
 
 | File | What it is |
 |---|---|
@@ -258,6 +282,8 @@ The patterns `.env*` live only in the hook because a deny rule on `.env.*` would
 
 **Merging `.claude/settings.json`.** The file is read as JSON (if it is not valid JSON, for example because of comments, nothing is changed). `permissions.deny` and `permissions.ask` get the missing rules appended; `allow` and every other key are kept, as are the indentation and line endings. The hook group is identified by `engkit-guard.mjs`: it is added or updated in place, so running `init` again is safe. Then the **diff is printed** and you are asked to confirm (default: no). Without a terminal nothing is written unless you pass `--yes` (exit code 2). `--dry-run` prints what would be created and the diff, and writes nothing. The write is atomic. It warns if `permissions.defaultMode` is `bypassPermissions`. It does not touch `settings.local.json`.
 
+**Upgrading to 0.13.0:** run `engkit init --profile agent --update-guard`. The earlier guard analysed commands only for a tool named `Bash`; Cursor names it `Shell`, so a push to a protected branch or `rm -rf` was not blocked there. `test-guards` warns until the guard is updated.
+
 **Upgrading from 0.4.0:** run `engkit init --profile agent --update-guard` to add the ask rules and the new guard; until then `test-guards` fails.
 
 `--update-guard` replaces `.claude/hooks/engkit-guard.mjs` when it differs from the shipped version, showing a diff and asking first (without it, a changed script is reported and left alone).
@@ -290,15 +316,68 @@ Checks the installation without risk. It starts the hook configured in `.claude/
 
 Exit code: `0` all good, `1` a check failed, `2` the guards are not installed. It cannot test Claude Code's own permission engine, only that the rules are there.
 
-**What is shared with other tools (`AGENTS.md`).** `AGENTS.md` is plain instructions: it enforces nothing.
+With the default target, `init` does not edit an existing `CLAUDE.md` or `AGENTS.md`: it prints a suggested text for the constraints section.
 
-| Can be shared (text, any tool) | Claude Code only |
-|---|---|
-| The rules and constraints in `CLAUDE.md`, which `AGENTS.md` already links to | `permissions` and `hooks` in `.claude/settings.json` |
-| Links to the ADRs, build and test commands | The frontmatter of `.claude/agents/*.md` |
-| The agent's role, written as prose | The `engkit-guard.mjs` script |
+#### Targets: Claude Code, Cursor and Codex
 
-`init` does not edit `CLAUDE.md` or `AGENTS.md`: it prints a suggested text for the constraints section. How other tools enforce restrictions was not verified, and nothing here claims it.
+`--target` takes a list (`claude`, `cursor`, `codex`) and stores it as `"targets"` in `.engkit.json`; later runs of `init` and `sync` use it. The default is `claude`, and **with it alone nothing changes** from the sections above.
+
+```bash
+engkit init --profile base,agent --target claude,cursor,codex
+```
+
+**Cursor** is now documented as [Grok Build](https://docs.grok.com/build/agents-window/rules) (`cursor.com/docs` redirects there, read on 2026-12-02). The `cursor` target is for the **editor** (Agents Window) and its `.cursor/` folder; its terminal tool was not covered. **Nothing below was tried inside Cursor or Codex**: it follows their documentation and is tested with synthetic hook inputs.
+
+**One source, several tools**
+
+| Source | Claude Code | Cursor | Codex |
+|---|---|---|---|
+| `AGENTS.md`: the rules | `CLAUDE.md` imports it (`@AGENTS.md`) | reads it | reads it |
+| `.agents/skills/<name>/SKILL.md` | generated pointer in `.claude/skills/` | reads it | reads it |
+| `.agents/rules/<name>.md` | `.claude/rules/<name>.md` | `.cursor/rules/<name>.mdc` | index in a block of `AGENTS.md` |
+| Subagents `reviewer`, `builder` | `.claude/agents/*.md` | reads those; its own in `.cursor/agents/` without the `claude` target | `.codex/agents/*.toml`, generated from the `.md` |
+| Guard (one script) | `.claude/settings.json` | `.cursor/hooks.json` | `.codex/hooks.json` and `.codex/rules/engkit.rules` |
+
+The guard script is `.claude/hooks/engkit-guard.mjs`, or `.agents/hooks/engkit-guard.mjs` without the `claude` target. `AGENTS.md` is the main file only when the targets include `cursor` or `codex`. With them, `init` also adds the skill `review-rubric`.
+
+**Path rules** are Markdown files with a one-line `description` and `paths`, a list of globs:
+
+```markdown
+---
+description: API rules
+paths:
+  - "src/api/**/*.ts"
+---
+Validate every input.
+```
+
+**`engkit sync [--dry-run] [--check] [--migrate]`** regenerates the files above from their sources and records their hashes in `.engkit-targets.json` (commit it). A generated file that someone edited, or one that engkit did not write, is **never replaced without its diff and a yes at a terminal** (no flag skips it). A file whose source is gone is removed only if it was not edited. `--check` writes nothing and exits 1 when something is out of date; `engkit check` reports the same as the warning `targets-stale`. Exit codes: 0 done, 1 out of date, declined or left as it was, 2 bad input.
+
+**Projects created before.** Nothing changes until you ask. Adding `--target` keeps your `CLAUDE.md` and `AGENTS.md` as they are (the new files link to `CLAUDE.md`). `engkit sync --migrate` then moves the rules to `AGENTS.md` and leaves the import in `CLAUDE.md`: it shows both diffs and asks. It refuses if `AGENTS.md` is no longer the pointer that `init` wrote, and says how to do it by hand.
+
+**What each tool enforces**
+
+| | Claude Code | Cursor | Codex |
+|---|---|---|---|
+| Blocks (`rm -rf`, force push, protected branches, `.env*`) | hook + deny rules | `beforeShellExecution`, `beforeReadFile`, `preToolUse`, with `failClosed` | `PreToolUse` on `Bash` and `apply_patch` |
+| Asks before discarding work | hook + ask rules | hook | **rules only** (Codex hooks have no "ask") |
+| Read-only reviewer | `tools: Read, Grep, Glob` | `readonly: true` (new installs) | **not enforced** |
+
+Limits to know:
+
+- **Codex rules are experimental** and match only the start of a command: `git -C dir reset --hard`, `git reset -q --hard` or `sudo git clean -fd` are **not covered** and run without asking. What a `prompt` rule does in `codex exec` is not documented.
+- **Codex needs trust.** It loads project hooks and rules only in a trusted project, and runs a hook only after you review it with `/hooks`, again each time it changes. Until then there is no guard. `init`, `sync` and `test-guards` say so; `check` has no rule, because engkit cannot read that state.
+- **Codex hooks are not fail-closed** by documentation: the guard exits 2 on any error it can catch, but a timeout or a missing `node` may let the command run.
+- **Codex reviewer:** a custom agent inherits the sandbox of the session, and `sandbox_mode` in its file does not override it ([subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)), so the file only asks it not to edit.
+- **Cursor reviewer:** its documentation has no `tools` field; `readonly: true` is what restricts it. A reviewer installed before 0.13.0 does not have that line: add it.
+- **Cursor and skills:** Cursor also reads `.claude/skills`, and documents no deduplication, so with both targets it may list each skill twice (the pointer and the original).
+- **Cursor and Claude hooks:** by default Cursor also runs the hooks of `.claude/settings.json`. Both run and a denial wins. Whether it supports their `args` form is not documented, which is why `.cursor/hooks.json` is written too.
+- **Cursor and `allow`:** its hook format requires an answer, so the guard answers `allow` when it has no objection. Whether that skips Cursor's own approval prompt is not documented: **check it before relying on those prompts**.
+- **`AGENTS.md` size:** Codex reads 32 KiB by default; `sync` warns past that.
+
+With these targets `test-guards` also checks each hook file and runs the guard as that tool calls it (for Codex, the configured command line itself). It cannot start Cursor or Codex.
+
+Sources (read on 2026-12-02): [Cursor hooks](https://docs.grok.com/build/agents-window/hooks), [skills](https://docs.grok.com/build/agents-window/skills), [subagents](https://docs.grok.com/build/agents-window/subagents), [third-party hooks](https://docs.grok.com/build/agents-window/reference/third-party-hooks); [Codex hooks](https://learn.chatgpt.com/docs/hooks), [rules](https://learn.chatgpt.com/docs/agent-configuration/rules), [skills](https://learn.chatgpt.com/docs/build-skills), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md); [Claude Code memory](https://code.claude.com/docs/en/memory) and [skills](https://code.claude.com/docs/en/skills).
 
 ### `engkit new adr "<title>"`
 
@@ -310,7 +389,9 @@ Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` inv
 
 ### `engkit new pendiente [title]` (alias `new pending`)
 
-Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. Options: `--type review|question` (default `question`), `--owner "<name>"`.
+Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. The highest number ever given is kept in the `last_id` frontmatter field, so the number of a [closed](#engkit-pending-list---all---json-and-engkit-pending-close-id) item is never given again. Options: `--type review|question` (default `question`), `--owner "<name>"`.
+
+In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuildteam---target-claudecursorcodex---with-stranglerdata---layout-filedir---codeowners-owners---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
 
 Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 
@@ -324,7 +405,43 @@ The template has 14 sections: context and scope, requirements, architecture, dat
 
 Frontmatter: `id` (`HLD-<slug>`), `status` (`draft` \| `review` \| `approved`), `date`, `owner`, `risk` (`low` \| `medium` \| `high`). `engkit check` does not check HLD files.
 
+An HLD is a durable design for a large or risky system; for a single task use a [spec](#engkit-new-spec-title---ticket-id), which is deleted when the task ends.
+
 Exit code: `0` ok, `2` invalid input or the file already exists.
+
+### Working with agents: specs, pending items and the log
+
+Two kinds of documents: **durable** ones say how the system is now (ADRs, current design, glossary, log) and **temporary** ones live while a piece of work lasts (specs and pending items). Temporary documents are **deleted** when the work ends: what is worth keeping goes first to an ADR or the current design, and git keeps their history. That keeps the number of files small and the context an agent reads short. Agents query the documents through the CLI (`engkit pending list`, `engkit log --since 30d`) instead of reading them whole; the agent rules template (`AGENTS.md` / `CLAUDE.md`) says so.
+
+#### `engkit new spec "<title>" [--ticket <id>]`
+
+Creates `docs/specs/<slug>.md` (folder: `"specs": { "dir": "..." }` in `.engkit.json`) with `id: SPEC-<slug>`, `owner`, `date` and `ticket`, and the sections goal, scope, plan in small steps, verification, open questions and "on closing" (new decisions to an ADR, design changes to the current design, open questions to the pending items). Keep it to one page: whoever carries it out, a person or an agent, starts a new session reading only that file. Works without `engkit init`.
+
+#### `engkit spec list [--json]` and `engkit spec close <spec> [--force]`
+
+`list` prints each spec with its owner, date and age, unticked boxes and ticket. `close` takes the slug, `SPEC-<slug>` or the path and **deletes** the file, only when every checkbox is ticked (boxes in comments and code blocks do not count); otherwise it lists them and exits `1`. `--force` deletes it anyway and says so. `check` warns (`spec-stale`) about a spec older than `specs.staleDays` (default 30) or without a valid date.
+
+Exit codes: `new spec` `2` invalid title or a spec with that title exists; `spec close` `1` unticked boxes, `2` not found.
+
+#### `engkit pending list [--all] [--json]` and `engkit pending close <ID>`
+
+`list` prints the open items, one line each (`--all` adds the entries marked `closed` of the single file). `close` **deletes** an item: its entry in the single file (keeping `last_id`, so the number is not given again) or its file in the folder layout. It takes `P-07`, `07` or `7`, and `P-<slug>` or `<slug>` in the folder layout, and lists the documents that still mention the item. References to it stay valid: `check` takes the IDs found in git history as existing (see `broken-ref`). Entries marked `status: closed` by hand keep working as before.
+
+Exit code: `0` ok, `2` unknown ID or project not initialized.
+
+#### `engkit layout migrate [--dry-run]`
+
+Moves an existing project to the folder layout. Each open pending item becomes `<folder>/<number>-<slug>.md` and **keeps its ID** (`P-07`), so references stay valid; entries marked `closed` are left out. Each log entry becomes `<folder>/<date>-<slug>.md` with its `date` and `owner` in the frontmatter and its lists one heading level up. The single files are deleted, the links of `CLAUDE.md` and `AGENTS.md` are updated, and `.engkit.json` gets `"layout"` plus `"layout.previous"` with the old paths, whose git history still counts for closed pending items. `--dry-run` lists what would happen. Commit the new files together with the deletions.
+
+Exit code: `0` done or nothing to do, `2` project not initialized, a document missing, or a folder in the way.
+
+#### `engkit new entrada [title]` (alias `new entry`) and `engkit log [--since 30d] [--all] [--json]` (alias `bitacora`)
+
+`new entrada` adds a dated entry with "verified" and "unverified" lists. In the single file it is appended as `## YYYY-MM-DD: title` with an `- owner:` line, and no earlier line is touched; in the folder layout it creates `<folder>/<date>-<slug>.md` with `date` and `owner` in its frontmatter. Write in the log only what git does not keep: facts checked outside the code, agreements, what someone said that is not confirmed.
+
+`engkit log` prints the entries since a date (`30d` by default; `8w`, `6m` or `YYYY-MM-DD`), each with its date, owner, title and facts, leaving out template `TODO` lines. Older entries written as `## YYYY-MM-DD` without a title or owner are read too.
+
+Exit code: `0` ok, `2` invalid `--since`, project not initialized, or the log does not match `layout.log`.
 
 ### `engkit adr accept <ID>`
 
@@ -349,10 +466,11 @@ Verifies the project documents. Output is one line per finding, `file:line  seve
 | `adr-immutable` | error | After acceptance, an ADR only changes `status` → `superseded` and gains `superseded_by`. Any other change (body, `date`, `owner`, `id`, `supersedes`, going back to `proposed`...) is an error |
 | `status-date` | error | Status documents and ADRs have a real `date` (YYYY-MM-DD); the visible "status as of" date matches the frontmatter |
 | `unique-id` | error | No duplicate ADR numbers/ids, `P-xx` or document ids; an ADR's id matches its file number |
-| `broken-ref` | error | Every `ADR-xxxx` and `P-xx` reference (body, `supersedes`, `superseded_by`) points to something that exists. Code blocks, inline code and HTML comments are ignored |
-| `log-append-only` | error | In every version of the log, the earlier lines are unchanged: lines are only added at the end |
-| `pending-owner` | error | Every `open` pending item has an owner |
-| `pending-entry` | error | Pending items have a valid `type`, `status` and `date` |
+| `broken-ref` | error | Every `ADR-xxxx` and `P-xx` (`P-<slug>` in the folder layout) reference (body, `supersedes`, `superseded_by`) points to something that exists, also in specs, pending items and log entries. Code blocks, inline code and HTML comments are ignored. A pending item that was closed counts as existing when its ID is in git history; in a shallow clone an unknown one is a **warning** |
+| `log-append-only` | error | In every version of the log, the earlier lines are unchanged: lines are only added at the end. In the folder layout, a committed entry is never edited or deleted |
+| `log-entry` | error | Folder layout: each log entry has a real `date` (a missing `owner` is a warning) |
+| `pending-owner` | error | Every `open` pending item has an owner (in the folder layout every item is open) |
+| `pending-entry` | error | Pending items have a valid `type`, `status` and `date` (in the folder layout: frontmatter with `type` and `date`; its `id` must be `P-<file name>`) |
 | `todo-field` | error | `owner` and `date` are present and not `TODO` |
 | `frontmatter` | error | Every managed document has frontmatter with an `id` (and an ADR has a valid `status`) |
 | `supersede-coherence` | error | `supersedes`, `superseded_by` and `status: superseded` agree with each other; a superseded ADR has `superseded_by` |
@@ -360,6 +478,8 @@ Verifies the project documents. Output is one line per finding, `file:line  seve
 | `index-stale` | warning | The generated ADR index does not match the ADRs |
 | `git-history` | warning | The git-based rules could not run or cannot be trusted (see below) |
 | `missing-doc` | warning | A document configured in `.engkit.json` does not exist |
+| `spec-stale` | warning | A spec is older than `specs.staleDays` (default 30) or has no valid `date` |
+| `targets-stale` | warning | Only with [targets](#targets-claude-code-cursor-and-codex): the generated files match their sources |
 
 With the optional profiles there are more rules: see [Legacy](#legacy-profile-engkit-init---profile-legacy), [Requirements](#requirements-profile-engkit-init---profile-requirements) and [Rebuild](#rebuild-profile-engkit-init---profile-rebuild).
 
@@ -723,6 +843,8 @@ Writes the test plan: per slice, in order, a table of its tests (`PA`, title, ru
 
 Builds a well-formed prompt for an AI from eight elements: **goal, context, material, limits, autonomy** (when to stop and ask), **definition of done, verification** and **shape of the response**. The prompt is printed as Markdown on **stdout**; questions, warnings and messages go to **stderr**, so you can pipe it: `engkit prompt --from p.yaml | pbcopy`. Headings use the language of the checklist (`--lang`); what you type is kept as is.
 
+**Handing work between agents.** `--preset build` is for the agent that works: its own branch, opens the pull request, does not merge, and leaves the state in git, pending items and ADRs. `--preset peer-review` is for the other one: it reads those and edits nothing.
+
 **Single source.** The questions, examples, checks, "weak" and "checkable" wording and the presets live in [`checklists/es/ai-prompt.md`](checklists/es/ai-prompt.md) and [`checklists/en/ai-prompt.md`](checklists/en/ai-prompt.md). The tool reads them, nothing is duplicated in the code: edit the Markdown to change what it asks, warns about or preloads. The format is described in [`checklists/README.md`](checklists/README.md).
 
 **Guided mode** (needs a terminal): `engkit prompt` asks one question per element, showing the question, an example and the checks. In multi-line fields press **Enter twice** to submit; **Ctrl+C** cancels (exit 130). It starts by offering a preset; the preset's limits and verification are pre-filled and editable. At the end it shows the warnings and lets you fix the weak elements, then offers to save.
@@ -739,7 +861,7 @@ engkit prompt --preset bugfix --goal "Fix the 500 on POST /orders" \
 | Option | Description |
 |---|---|
 | `--from <file>` | Answers file (`.yaml`, `.yml` or `.json`) |
-| `--preset <id>` | `research`, `feature`, `bugfix`, `refactor` or `review`: adds typical limits and verification before yours |
+| `--preset <id>` | `research`, `feature`, `bugfix`, `refactor`, `review`, `build` or `peer-review`: adds typical limits and verification before yours |
 | `--goal`, `--context`, `--autonomy`, `--done`, `--response` | One value per element |
 | `--material`, `--limit`, `--verify` | Repeatable |
 | `--checklist <id>` | Repeatable: add the limits and verification of a checklist (see below) |
@@ -869,7 +991,7 @@ With the [agent profile](#agent-profile-engkit-init---profile-agent), an agent c
 
 ### `engkit ai commit` and `engkit ai pr`
 
-Write a commit message or a pull request description with the [Anthropic API](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript). **Off by default**, and every real call costs money.
+Write a commit message or a pull request description with the [Anthropic API](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript) or the [Codex CLI](#provider-codex). **Off by default**, and every real call costs money. What follows describes the default provider, `anthropic`.
 
 > **Once you turn it on, the diff, file names and commit messages are sent to an external service. Check your organization's policy first.** What Anthropic keeps depends on your account; see [API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
 
@@ -891,6 +1013,7 @@ engkit ai baseline add --reason "fake tokens of the tests"   # accept reviewed f
 | Setting in `ai` | Default | Meaning |
 |---|---|---|
 | `enabled` | none (off) | must be `true` |
+| `provider` | `anthropic` | `anthropic` or [`codex`](#provider-codex) |
 | `model` | `claude-sonnet-5-5` | any [model ID](https://platform.claude.com/docs/en/models/overview) |
 | `language` | `auto` | `auto` follows the last 20 commit subjects (they are sent too; English without history), or `es`, `en` |
 | `maxDiffChars` | `100000` | most characters sent in one request |
@@ -956,6 +1079,18 @@ The terminal requirement of the second questions (and of `baseline add`) keeps s
 Thinking tokens [count against `max_tokens`](https://platform.claude.com/docs/en/build-with-claude/thinking). For `claude-sonnet-5-5` and `claude-haiku-5-5` engkit turns thinking off. Other models keep their default: Opus 5.5 and Fable 5.2 always think, so the answer may be cut with the default limits; raise `maxOutputTokens` if so. A declined or cut answer is an error: no other model is tried.
 
 Exit codes: **0** ok, **1** blocked (secret, size, answered no to sending) or failed, **2** not enabled, bad input or missing requirement, **130** cancelled.
+
+#### Provider `codex`
+
+```json
+{ "ai": { "enabled": true, "provider": "codex" } }
+```
+
+The request goes through your [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) to OpenAI, with your Codex login or `CODEX_API_KEY`. Same protections as above: off by default, the secret and size checks, the same files left out, the confirmation, `--dry-run`. engkit says if the CLI is not installed or has no session before asking anything. `ai.model` is passed with `--model` (default: the CLI's); `ai.maxOutputTokens` does not apply and token counts are not reported.
+
+**Codex is an agent, not an API: it could read files on its own.** engkit runs `codex exec` in an empty temporary folder, with `--sandbox read-only --ephemeral --ignore-user-config --ignore-rules`, web search and tools (shell included) disabled, the prompt on stdin, and without `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` and similar keys. This **reduces** the risk and does not remove it: a read-only sandbox allows reading, and what the CLI does inside was not verified (no test calls it). Your global `~/.codex/AGENTS.md` may still be sent. Flags were taken from `codex exec --help` of 0.172.0. On Windows only a `codex.exe` on the PATH is found, not an npm `.cmd` shim.
+
+A `cursor` provider is pending (see the [roadmap](ROADMAP.md)). An example of review in CI, not active: [`knowledge/ci-cd/codex-review.md`](knowledge/ci-cd/codex-review.md).
 
 ### `engkit mock <openapi.yaml|json>`
 
@@ -1177,7 +1312,7 @@ cd web && npm ci && npm run dev
 
 ## 🗺️ Roadmap
 
-Knowledge notes below do not exist yet.
+Notes that exist: [secure coding](knowledge/security/secure-coding.md), [CDK security](knowledge/cloud/cdk-security.md), [Raspberry Pi](knowledge/iot/raspberry-pi.md), Git and Markdown. The ones below do not exist yet.
 
 ### Knowledge
 
@@ -1188,8 +1323,7 @@ Knowledge notes below do not exist yet.
 - Regex
 - Shell aliases, PowerShell
 - System design
-- CI/CD templates
-- Security
+- More CI/CD templates (there is one: [AI review with Codex](knowledge/ci-cd/codex-review.md))
 - Interview prep
 
 ### Tools
