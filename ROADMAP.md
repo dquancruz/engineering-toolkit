@@ -20,6 +20,8 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 11 | **The rest**: `engkit mock`, `engkit scaffold` | Done |
 | 12 | **Road to 1.0**: the checklist below | In review |
 | 13 | **Claude Code, Cursor and Codex**: `--target`, `engkit sync`, guards for each tool, `codex` provider of `engkit ai`, handoff presets, notes and checklists | In review |
+| 14 | **Working with agents**: temporary specs (`engkit new spec`, `engkit spec list\|close`, `spec-stale`), pending items closed by deleting them (`engkit pending list\|close`), log entries and queries (`engkit new entrada`, `engkit log`), and an optional folder layout (`init --layout dir`) with one file per pending item and per log entry, so a team never edits the same file | In review |
+| 15 | **Team profile**: `engkit init --profile team` (CONTRIBUTING.md with the way of working, pull request template, CODEOWNERS for ADRs and agent rules, ignored personal settings, a CI example with `engkit check --strict`), `engkit layout migrate` from one file to folders, and `/plan` and `/done` skills that call the commands of phase 14 | Planned |
 
 ## Road to 1.0
 
@@ -89,6 +91,13 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - Frontmatter keys (`id`, `status`, `date`, `owner`, `source`, `supersedes`, `superseded_by`) and status values are English and identical in es and en; only bodies and headings are translated.
 - `engkit init` stores the path of every document in `.engkit.json`; other commands read paths from there, not from the language.
 - The log has no `date` in its frontmatter (entries carry their own date), so appending never edits existing lines.
+
+- Phase 14 separates **durable** documents (ADRs, current design, glossary, log) from **temporary** ones (specs and pending items), which are deleted when the work ends: git keeps their history, and what is worth keeping goes to an ADR or the current design first.
+- A spec is one file in `specs.dir` (default `docs/specs`), with id `SPEC-<slug>`. `engkit spec close` deletes it only when every checkbox is ticked (`--force` skips that, and says so). `spec-stale` warns about specs older than `specs.staleDays` (default 30).
+- Closing a pending item deletes it (`engkit pending close`). References to it stay valid: `check` takes the IDs that existed in git history as known. Without full history an unknown `P-` reference is a warning, not an error, because it may be closed. In the single file the highest number used is kept in the `last_id` frontmatter field, so a number is never given twice.
+- `"layout": { "pending": "dir", "log": "dir" }` puts each pending item and each log entry in its own file, so people working in parallel never edit the same file and never get the same number. In that layout the ID of a pending item comes from its title (`P-<slug>`), and every log entry is append-only on its own (editing or deleting a committed entry is a `log-append-only` error). The single file stays the default, and nothing changes for projects without the key.
+- Agents query documents through the CLI instead of reading them whole: `engkit pending list` and `engkit log --since 30d` print short lists, and the agent rules template says so.
+- Phase 14 is built on the branch of phase 13 (it changes the agent rules template that phase 13 adds).
 
 - One CLI with subcommands; the Jira tools live inside it.
 - Templates and checklists in Spanish and English, selected with `--lang es|en` (default `es`); `engkit init` stores the language in `.engkit.json`.

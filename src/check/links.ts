@@ -1,4 +1,5 @@
 import { parsePendingEntries } from "../docs/pending.js";
+import { parsePendingFile } from "../docs/pending-store.js";
 import type { Project } from "./project.js";
 import { str } from "./project.js";
 import { visibleText } from "./text.js";
@@ -11,12 +12,18 @@ export const adrStatuses = (project: Project): Map<string, string | null> =>
 export const sourceIds = (project: Project): Set<string> | null =>
   project.sources ? new Set(project.sources.entries.map((e) => e.id)) : null;
 
-function pendingEntries(project: Project) {
+/** The pending items that exist now, with their status (in the folder layout every item is open). */
+export function pendingStatuses(project: Project): { id: string; status: string | null }[] {
+  if (project.pendingLayout === "dir") return project.pendingItems.map((d) => ({ id: parsePendingFile(d.file, d.text).id, status: "open" }));
   const pending = project.docs.find((d) => d.key === "pending");
-  return pending ? parsePendingEntries(visibleText(pending.text)) : [];
+  return pending
+    ? parsePendingEntries(visibleText(pending.text)).map((e) => ({ id: e.id, status: e.fields["status"]?.value ?? null }))
+    : [];
 }
 
-export const allQuestions = (project: Project): Set<string> => new Set(pendingEntries(project).map((e) => e.id));
+/** Pending items that exist now, plus those closed (deleted) whose ID is in git history: references to them stay valid. */
+export const allQuestions = (project: Project): Set<string> =>
+  new Set([...pendingStatuses(project).map((e) => e.id), ...project.closedPendingIds()]);
 
 export const openQuestions = (project: Project): Set<string> =>
-  new Set(pendingEntries(project).filter((e) => e.fields["status"]?.value === "open").map((e) => e.id));
+  new Set(pendingStatuses(project).filter((e) => e.status === "open").map((e) => e.id));

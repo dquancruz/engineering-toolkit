@@ -42,6 +42,12 @@ export const DEFAULT_PATHS: Record<Lang, DocPaths> = {
   },
 };
 
+/** Folders of the pending items and the log in the folder layout (`init --layout dir`). */
+export const DIR_PATHS: Record<Lang, { pending: string; log: string }> = {
+  es: { pending: "docs/pendientes", log: "docs/bitacora" },
+  en: { pending: "docs/pending", log: "docs/log" },
+};
+
 /** Documents created from a shipped template (`templates/<lang>/<template>`). */
 export const TEMPLATE_DOCS: { key: DocKey; template: string }[] = [
   { key: "adrTemplate", template: "adr.md" },

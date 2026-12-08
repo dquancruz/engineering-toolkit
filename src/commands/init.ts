@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, loadConfig, migrateSourcesConfig, targetsOf, updateConfigFile, type Target } from "../config.js";
+import { CONFIG_FILE, LAYOUT_DOCS, layoutOf, loadConfig, migrateSourcesConfig, targetsOf, updateConfigFile, type Layout, type Target } from "../config.js";
 import { claudeImportsAgents, wantsAgentsPrimary } from "../targets/layout.js";
 import { claudeImport } from "../targets/migrate.js";
 import { runSync } from "./sync.js";
 import { resolveOwner, todayISO, type DocOptions } from "../docs/context.js";
-import { DEFAULT_PATHS, DOC_KEYS, TEMPLATE_DOCS, relativeLink, type DocPaths } from "../docs/files.js";
+import { DEFAULT_PATHS, DIR_PATHS, DOC_KEYS, TEMPLATE_DOCS, relativeLink, type DocPaths } from "../docs/files.js";
 import { yamlScalar } from "../docs/frontmatter.js";
 import { render } from "../docs/render.js";
 import type { Lang } from "../i18n/index.js";
@@ -46,6 +46,8 @@ export function parseExtras(value: string): RebuildExtra[] {
 
 export interface InitOptions extends DocOptions {
   profiles?: Profile[];
+  /** "dir": one file per pending item and per log entry (stored as "layout" in .engkit.json). */
+  layout?: Layout;
   /** Print what would be created and write nothing. */
   dryRun?: boolean;
   /** `--target`: stored in `.engkit.json`. Without it, what is stored there (claude). */
@@ -96,7 +98,23 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
 
   // Paths already stored in .engkit.json win; the rest come from the language defaults.
   const existing = loadConfig(cwd);
-  const paths = { ...DEFAULT_PATHS[lang], ...existing.paths } as DocPaths;
+  const folders = {
+    pending: options.layout ?? layoutOf(existing, "pending"),
+    log: options.layout ?? layoutOf(existing, "log"),
+  };
+  const defaults = { ...DEFAULT_PATHS[lang] };
+  for (const key of LAYOUT_DOCS) if (folders[key] === "dir") defaults[key] = DIR_PATHS[lang][key];
+  const paths = { ...defaults, ...existing.paths } as DocPaths;
+  for (const key of LAYOUT_DOCS) {
+    const abs = path.join(cwd, paths[key]);
+    const isFile = (fs.existsSync(abs) && !fs.statSync(abs).isDirectory()) || paths[key].endsWith(".md");
+    if (folders[key] === "dir" && isFile) {
+      throw new UsageError(
+        `${paths[key]} is a single file; the folder layout needs a folder. Move its entries by hand (or wait for "engkit layout migrate"), ` +
+          `or leave out --layout.`
+      );
+    }
+  }
 
   const dryRun = options.dryRun === true;
   const hadConfig = fs.existsSync(path.join(cwd, CONFIG_FILE));
@@ -105,6 +123,9 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
       ...raw,
       lang: raw["lang"] ?? lang,
       paths: Object.fromEntries(DOC_KEYS.map((k) => [k, paths[k]])),
+      ...(options.layout !== undefined
+        ? { layout: { ...(raw["layout"] as object | undefined), pending: options.layout, log: options.layout } }
+        : {}),
     }));
   }
   console.log(`${dryRun ? "would " : ""}${hadConfig ? "update" : "create"}  ${CONFIG_FILE}`);
@@ -128,7 +149,18 @@ export function runInit(lang: Lang, options: InitOptions = {}): InitResult {
   const targets = options.targets ?? targetsOf(existing);
   // with Cursor or Codex, AGENTS.md holds the rules; a CLAUDE.md that is already there is never replaced
   const agentsPrimary = wantsAgentsPrimary(targets) && !fs.existsSync(path.join(cwd, paths.claude));
+  for (const key of LAYOUT_DOCS) {
+    if (folders[key] !== "dir") continue;
+    // an empty folder is not kept by git: a .gitkeep holds it until the first item
+    if (fs.existsSync(path.join(cwd, paths[key]))) {
+      result.skipped.push(paths[key]);
+      console.log(`skipped  ${paths[key]}/ (already exists)`);
+    } else {
+      write(`${paths[key]}/.gitkeep`, "");
+    }
+  }
   for (const { key, template } of TEMPLATE_DOCS) {
+    if ((key === "pending" || key === "log") && folders[key] === "dir") continue;
     const file = paths[key];
     const vars = templateVars(file, paths, owner, date);
     if (agentsPrimary && key === "claude") write(file, claudeImport(lang, paths, { date, owner_yaml: vars["owner_yaml"]! }));

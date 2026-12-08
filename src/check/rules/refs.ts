@@ -1,4 +1,5 @@
-import { parsePendingEntries } from "../../docs/pending.js";
+import { pendingRefPattern } from "../../docs/pending-store.js";
+import { pendingStatuses } from "../links.js";
 import { parseRegister } from "../../docs/register.js";
 import type { ItemKind } from "../../legacy/model.js";
 import type { Project } from "../project.js";
@@ -50,10 +51,8 @@ const REF_KINDS: RefKind[] = [
   {
     name: "P",
     pattern: /\bP-\d{2,}\b/g,
-    ids: (p) => {
-      const pending = p.docs.find((d) => d.key === "pending");
-      return new Set(pending ? parsePendingEntries(visibleText(pending.text)).map((e) => e.id) : []);
-    },
+    // the items that exist now; closed (deleted) ones are looked up in git history only when a reference misses
+    ids: (p) => new Set(pendingStatuses(p).map((e) => e.id)),
   },
   legacyKind("RN", "rule"),
   legacyKind("PA", "test"),
@@ -73,19 +72,33 @@ export function checkReferences(project: Project, report: Report): void {
     requirements: project.docs.some((d) => d.key === "requirements"),
     rebuild: project.rebuild !== null,
   };
-  const kinds = REF_KINDS.filter((kind) => !kind.profile || active[kind.profile]);
+  const kinds = REF_KINDS.filter((kind) => !kind.profile || active[kind.profile]).map((kind) =>
+    kind.name === "P" ? { ...kind, pattern: pendingRefPattern(project.pendingLayout) } : kind
+  );
+  // in a shallow clone a closed (deleted) pending item cannot be told from a wrong reference
+  const historyLimited = project.git.available && project.git.shallow;
   const known = kinds.map((kind) => ({ kind, ids: kind.ids(project) }));
   const legacy = project.legacy;
   const legacyDocs = legacy ? Object.values(legacy.items).flat() : [];
 
   const rebuildDocs = project.rebuild ? [...project.rebuild.slices, ...project.rebuild.data] : [];
 
-  for (const doc of [...project.docs, ...project.adrs, ...legacyDocs, ...rebuildDocs]) {
+  const all = [...project.docs, ...project.adrs, ...project.pendingItems, ...project.logEntries, ...project.specs, ...legacyDocs, ...rebuildDocs];
+  for (const doc of all) {
     const lines = visibleText(doc.text).split("\n");
     lines.forEach((text, i) => {
       for (const { kind, ids } of known) {
         for (const m of text.matchAll(kind.pattern)) {
-          if (!ids.has(m[0])) {
+          if (ids.has(m[0]) || (kind.name === "P" && project.closedPendingIds().has(m[0]))) continue;
+          if (kind.name === "P" && historyLimited) {
+            report({
+              rule: "broken-ref",
+              severity: "warning",
+              file: doc.file,
+              line: i + 1,
+              message: `${m[0]} does not exist now; with a shallow clone it cannot be told whether it was closed.`,
+            });
+          } else {
             report({ rule: "broken-ref", file: doc.file, line: i + 1, message: `${m[0]} does not exist.` });
           }
         }

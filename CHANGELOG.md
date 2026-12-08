@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.14.0] - 2026-12-08
+
+### Features
+
+- add temporary specs, close pending items by deleting them, log queries and a folder layout (ba66259)
+
 ## [v0.13.0] - 2026-12-02
 
 ### Features

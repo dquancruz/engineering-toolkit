@@ -1,6 +1,6 @@
 import { Command, Option } from "commander";
 import { readFileSync } from "node:fs";
-import { loadConfig, resolveLang } from "./config.js";
+import { LAYOUTS, loadConfig, resolveLang, type Layout } from "./config.js";
 import { LANGS, type Lang } from "./i18n/index.js";
 import { runAdrAccept } from "./commands/adr.js";
 import { runAiBaselineAdd, type BaselineOptions } from "./commands/ai-baseline.js";
@@ -27,6 +27,9 @@ import { runDataHash, runNewSlice, runTestPlan, type NewSliceOptions, type TestP
 import { runRequirements, type RequirementsOptions } from "./commands/requirements.js";
 import { PRESET_IDS } from "./prompt/model.js";
 import { PENDING_TYPES, runNewAdr, runNewPending, type PendingType } from "./commands/new.js";
+import { runNewSpec, runSpecClose, runSpecList } from "./commands/spec.js";
+import { runPendingClose, runPendingList } from "./commands/pending.js";
+import { runLog, runNewLogEntry } from "./commands/log.js";
 
 const collect = (value: string, previous: string[]) => [...previous, value];
 
@@ -76,6 +79,7 @@ Exit codes: 0 done or nothing to do, 1 negative result (findings, validation fai
     .option("--yes", "agent profile: write the hook settings without asking")
     .option("--with <plans>", "rebuild profile: optional plans, comma separated (strangler, data)")
     .option("--dry-run", "show what would be created or changed and write nothing")
+    .addOption(new Option("--layout <layout>", "base profile: dir puts each pending item and each log entry in its own file (stored as \"layout\" in .engkit.json)").choices([...LAYOUTS]))
     .option("--update-guard", "agent profile: replace .claude/hooks/engkit-guard.mjs if it differs (shows a diff first)")
     .addHelpText(
       "after",
@@ -100,6 +104,10 @@ Targets (--target): with claude alone (the default) everything is as described a
 either of them AGENTS.md holds the rules and CLAUDE.md imports it (in new projects; see "engkit sync
 --migrate" for the others), and the files made from .agents/ are generated ("engkit sync").
 
+Layout (--layout): with "file" (the default) the pending items and the log are one file each. With "dir"
+they are folders (docs/pendientes and docs/bitacora, or docs/pending and docs/log in English) with one file
+per pending item and per log entry, so people working in parallel never edit the same file.
+
 Existing files are never overwritten: they are reported and skipped.
 The language and the path of each document are stored in .engkit.json,
 and "engkit new" and "engkit index" read the paths from there.
@@ -110,16 +118,18 @@ Examples:
   engkit init --profile base,agent --agent reviewer --dry-run
   engkit init --profile agent --yes
   engkit init --profile base,agent --target claude,cursor,codex
+  engkit init --layout dir
 
-Exit code: 0 ok, 2 invalid --profile, --with or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
+Exit code: 0 ok, 2 invalid --profile, --with, --layout or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
     )
-    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string }) => {
+    .action(async (opts: { profile: string; owner?: string; agent: AgentChoice; with?: string; yes?: boolean; dryRun?: boolean; updateGuard?: boolean; target?: string; layout?: Layout }) => {
       const profiles: Profile[] = parseProfiles(opts.profile);
       process.exitCode = await runInitProfiles(ctx.lang, {
         profiles,
         ...(opts.target !== undefined ? { targets: parseTargets(opts.target) } : {}),
         owner: opts.owner,
         agent: opts.agent,
+        ...(opts.layout !== undefined ? { layout: opts.layout } : {}),
         ...(opts.yes ? { yes: true } : {}),
         ...(opts.dryRun ? { dryRun: true } : {}),
         ...(opts.updateGuard ? { updateGuard: true } : {}),
@@ -204,16 +214,70 @@ Examples:
   create
     .command("pendiente")
     .alias("pending")
-    .description("Add an entry with the next P-xx ID to the pending file")
+    .description("Add a pending item: the next P-xx entry of the pending file, or a P-<slug> file in the folder layout")
     .argument("[title]", "short title of the item")
     .addOption(new Option("--type <type>", "kind of item").choices([...PENDING_TYPES]).default("question"))
     .option("--owner <name>", "owner (default: git config user.name, else TODO)")
-    .addHelpText("after", `\nExample:\n  engkit new pendiente "Confirm retention period" --type question --owner "Jane Doe"\n\nExit code: 0 ok, 2 invalid input or project not initialized.`)
+    .addHelpText(
+      "after",
+      `
+In the single file the entry is appended with the next number (a number is never given twice, also after
+"engkit pending close"). In the folder layout ("layout.pending": "dir") it creates <folder>/<slug>.md and the
+ID is P-<slug>: a title is required.
+
+Example:
+  engkit new pendiente "Confirm retention period" --type question --owner "Jane Doe"
+
+Exit code: 0 ok, 2 invalid input, project not initialized, or (folder layout) no title or an item with that title.`
+    )
     .action((title: string | undefined, opts: { type: PendingType; owner?: string }) => {
       runNewPending(title, ctx.lang, { type: opts.type, owner: opts.owner });
     });
 
   const owner = ["--owner <name>", "owner (default: git config user.name, else TODO)"] as const;
+
+  create
+    .command("spec")
+    .description("Create a temporary spec for one task in docs/specs (deleted with \"engkit spec close\" when it is done)")
+    .argument("<title>", "title of the task")
+    .option("--ticket <id>", "ticket of the task in your tracker (a link or an ID)")
+    .option(...owner)
+    .addHelpText(
+      "after",
+      `
+A spec guides one task while it lasts: goal, scope, small steps, how it is verified, open questions and what
+has to outlive it. The folder is "specs.dir" in .engkit.json (default docs/specs). Works without "engkit init".
+
+Example:
+  engkit new spec "Card payments" --ticket PAY-123   → docs/specs/card-payments.md
+
+Exit code: 0 ok, 2 invalid title or a spec with that title already exists.`
+    )
+    .action((title: string, opts: { owner?: string; ticket?: string }) => {
+      runNewSpec(title, ctx.lang, { owner: opts.owner, ticket: opts.ticket });
+    });
+
+  create
+    .command("entrada")
+    .alias("entry")
+    .description("Add a dated entry to the log (verified and unverified facts)")
+    .argument("[title]", "short title of the entry")
+    .option(...owner)
+    .addHelpText(
+      "after",
+      `
+In the single file the entry is appended at the end and no earlier line is touched. In the folder layout
+("layout.log": "dir") it creates <folder>/<date>-<slug>.md. Write in the log only what git does not keep:
+facts checked outside the code, agreements, what someone said and is not confirmed yet.
+
+Example:
+  engkit new entrada "Provider confirms the rate limit"
+
+Exit code: 0 ok, 2 project not initialized or the log does not match "layout.log".`
+    )
+    .action((title: string | undefined, opts: { owner?: string }) => {
+      runNewLogEntry(title, ctx.lang, { owner: opts.owner });
+    });
 
   create
     .command("rn")
@@ -376,6 +440,92 @@ Examples:
       process.exitCode = runEvidenceUpdate(ids, opts);
     });
 
+  const spec = program.command("spec").description("Temporary specs: list them, close a finished one");
+
+  spec
+    .command("list")
+    .description("List the specs with their owner, age and unticked boxes")
+    .option("--json", "print them as JSON")
+    .addHelpText("after", `\nExit code: 0 ok, 2 invalid .engkit.json.`)
+    .action((opts: { json?: boolean }) => {
+      runSpecList({ json: opts.json === true });
+    });
+
+  spec
+    .command("close")
+    .description("Delete a finished spec (git keeps its history)")
+    .argument("<spec>", "its slug, SPEC-<slug> or its path")
+    .option("--force", "delete it even with unticked boxes")
+    .addHelpText(
+      "after",
+      `
+Every box of the spec has to be ticked first: the open questions and the "on closing" list (decisions to
+ADRs, design changes to the current design, questions still open to the pending items).
+
+Exit code: 0 ok, 1 unticked boxes (nothing deleted), 2 spec not found.
+
+Example:
+  engkit spec close card-payments`
+    )
+    .action((input: string, opts: { force?: boolean }) => {
+      runSpecClose(input, { force: opts.force === true });
+    });
+
+  const pending = program.command("pending").alias("pendientes").description("Pending items: list the open ones, close one");
+
+  pending
+    .command("list")
+    .description("List the open pending items, one line each")
+    .option("--all", "also the entries marked closed (single file)")
+    .option("--json", "print them as JSON")
+    .addHelpText("after", `\nMade for agents too: a short list instead of the whole file.\n\nExit code: 0 ok, 2 project not initialized.`)
+    .action((opts: { all?: boolean; json?: boolean }) => {
+      runPendingList({ all: opts.all === true, json: opts.json === true });
+    });
+
+  pending
+    .command("close")
+    .description("Close a pending item by deleting it (its answer belongs in an ADR or the current design)")
+    .argument("<ID>", "P-07, 07 or 7; P-<slug> or <slug> in the folder layout")
+    .addHelpText(
+      "after",
+      `
+The entry (single file) or the file (folder layout) is deleted. Git keeps the history, and "engkit check"
+takes the IDs found in it as existing, so references to a closed item stay valid. Its number is never
+given again. Mentions of it in other documents are listed.
+
+Exit code: 0 ok, 2 unknown ID or project not initialized.
+
+Example:
+  engkit pending close P-07`
+    )
+    .action((id: string) => {
+      runPendingClose(id);
+    });
+
+  program
+    .command("log")
+    .alias("bitacora")
+    .description("Show the log entries since a date, short (made for agents too)")
+    .option("--since <when>", "30d, 8w, 6m or YYYY-MM-DD", "30d")
+    .option("--all", "every entry, whatever its date")
+    .option("--json", "print them as JSON")
+    .addHelpText(
+      "after",
+      `
+Prints each entry's date, owner and title, and its verified and unverified facts (template TODO lines are
+left out). Use it instead of reading the whole log.
+
+Exit code: 0 ok, 2 invalid --since or project not initialized.
+
+Examples:
+  engkit log
+  engkit log --since 2026-11-01 --json`
+    )
+    .action((opts: { since: string; all?: boolean; json?: boolean }) => {
+      runLog({ since: opts.since, all: opts.all === true, json: opts.json === true });
+    });
+
   const adr = program.command("adr").description("Change the state of an ADR");
 
   adr
@@ -408,8 +558,11 @@ Example:
       "after",
       `
 Rules: adr-immutable, status-date, unique-id, broken-ref, log-append-only, pending-owner,
-pending-entry, todo-field, frontmatter, supersede-coherence, index-stale (warning),
-adr-deleted (warning), git-history (warning), missing-doc (warning).
+pending-entry, todo-field, frontmatter, supersede-coherence, log-entry, index-stale (warning),
+adr-deleted (warning), git-history (warning), missing-doc (warning), spec-stale (warning).
+
+A reference to a pending item that was closed (deleted) is valid when its ID is in git history; in a shallow
+clone an unknown one is a warning.
 
 The git-based rules need history: without git, with a shallow clone, or for changes not
 committed yet they report a warning instead of passing silently. In CI use
