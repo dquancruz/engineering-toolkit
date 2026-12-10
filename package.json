@@ -1,6 +1,6 @@
 {
   "name": "engineering-toolkit",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "engkit: CLI with engineering tools (docs templates, prompt builder, git helpers, Jira reports)",
   "author": "Daniel Quan Cruz",
   "license": "Apache-2.0",

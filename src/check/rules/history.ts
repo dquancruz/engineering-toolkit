@@ -5,11 +5,14 @@ import { deletedFiles, fileHistory, shortSha, showAt, type GitState } from "../g
 import type { Project } from "../project.js";
 import { str } from "../project.js";
 import { fieldLine, frontmatterLines } from "../text.js";
+import type { Exceptions } from "../exceptions.js";
 import type { Report } from "../types.js";
 
 interface Version {
   /** Short commit id, or "working tree". */
   label: string;
+  /** Full commit id, or null for the working tree. */
+  sha: string | null;
   text: string;
 }
 
@@ -18,13 +21,13 @@ function versionsOf(cwd: string, file: string): { versions: Version[]; committed
   const versions: Version[] = [];
   for (const v of fileHistory(cwd, file)) {
     const text = showAt(cwd, v.sha, v.path);
-    if (text !== null) versions.push({ label: shortSha(v.sha), text });
+    if (text !== null) versions.push({ label: shortSha(v.sha), sha: v.sha, text });
   }
   const committed = versions.length;
   const abs = path.join(cwd, file);
   if (fs.existsSync(abs)) {
     const work = fs.readFileSync(abs, "utf-8");
-    if (committed === 0 || versions[committed - 1]!.text !== work) versions.push({ label: "working tree", text: work });
+    if (committed === 0 || versions[committed - 1]!.text !== work) versions.push({ label: "working tree", sha: null, text: work });
   }
   return { versions, committed };
 }
@@ -78,8 +81,11 @@ function adrStepViolation(prevText: string, currText: string): Violation | null 
   return null;
 }
 
-/** `adr-immutable`: after acceptance, only status -> superseded and adding superseded_by are allowed. */
-export function checkAdrImmutable(project: Project, report: Report): void {
+/**
+ * `adr-immutable`: after acceptance, only status -> superseded and adding superseded_by are allowed.
+ * A step covered by an exception is reported as such and the following steps are still checked.
+ */
+export function checkAdrImmutable(project: Project, report: Report, exceptions: Exceptions): void {
   for (const adr of project.adrs) {
     const { versions, committed } = versionsOf(project.cwd, adr.file);
     const first = versions.findIndex((v) => parseFrontmatter(v.text)?.data["status"] === "accepted");
@@ -98,23 +104,26 @@ export function checkAdrImmutable(project: Project, report: Report): void {
 
     for (let i = first + 1; i < versions.length; i++) {
       const violation = adrStepViolation(versions[i - 1]!.text, versions[i]!.text);
-      if (violation) {
-        report({
+      if (!violation) continue;
+      const excepted = exceptions.report(
+        {
           rule: "adr-immutable",
           file: adr.file,
           line: violation.line,
           message: `${violation.message} (accepted in ${versions[first]!.label}, changed in ${versions[i]!.label})`,
-        });
-        break;
-      }
+          sha: versions[i]!.sha,
+        },
+        report
+      );
+      if (!excepted) break;
     }
   }
 }
 
 /** `log-append-only`: every version of the log keeps all earlier lines unchanged (folder layout: no entry changes). */
-export function checkLogAppendOnly(project: Project, report: Report): void {
+export function checkLogAppendOnly(project: Project, report: Report, exceptions: Exceptions): void {
   if (project.logLayout === "dir") {
-    checkLogEntriesUnchanged(project, report);
+    checkLogEntriesUnchanged(project, report, exceptions);
     return;
   }
   const file = project.paths.log;
@@ -129,39 +138,41 @@ export function checkLogAppendOnly(project: Project, report: Report): void {
     const before = lines(versions[i - 1]!.text);
     const after = lines(versions[i]!.text);
     const at = `${versions[i - 1]!.label} -> ${versions[i]!.label}`;
-    for (let n = 0; n < before.length; n++) {
+    let violation: { line: number; message: string } | null = null;
+    for (let n = 0; n < before.length && violation === null; n++) {
       if (after[n] === undefined) {
-        report({
-          rule: "log-append-only",
-          file,
+        violation = {
           line: Math.max(1, after.length),
           message: `${before.length - after.length} line(s) removed from the end of the log; line ${n + 1} no longer exists (${at}).`,
-        });
-        return;
-      }
-      if (before[n] !== after[n]) {
-        report({ rule: "log-append-only", file, line: n + 1, message: `Line ${n + 1} was edited; the log is append-only (${at}).` });
-        return;
+        };
+      } else if (before[n] !== after[n]) {
+        violation = { line: n + 1, message: `Line ${n + 1} was edited; the log is append-only (${at}).` };
       }
     }
+    if (violation === null) continue;
+    if (!exceptions.report({ rule: "log-append-only", file, ...violation, sha: versions[i]!.sha }, report)) return;
   }
 }
 
 /** Folder layout: a committed entry is never edited or deleted. */
-function checkLogEntriesUnchanged(project: Project, report: Report): void {
+function checkLogEntriesUnchanged(project: Project, report: Report, exceptions: Exceptions): void {
+  const same = (a: string, b: string) => a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
   for (const entry of project.logEntries) {
     const { versions, committed } = versionsOf(project.cwd, entry.file);
     if (committed === 0) continue;
     for (let i = 1; i < versions.length; i++) {
-      if (versions[i]!.text.replace(/\r\n/g, "\n") !== versions[0]!.text.replace(/\r\n/g, "\n")) {
-        report({
+      if (same(versions[i - 1]!.text, versions[i]!.text)) continue;
+      const excepted = exceptions.report(
+        {
           rule: "log-append-only",
           file: entry.file,
           line: 1,
-          message: `The entry was edited after it was committed (${versions[0]!.label} -> ${versions[i]!.label}); add a new entry that corrects it instead.`,
-        });
-        break;
-      }
+          message: `The entry was edited after it was committed (${versions[i - 1]!.label} -> ${versions[i]!.label}); add a new entry that corrects it instead.`,
+          sha: versions[i]!.sha,
+        },
+        report
+      );
+      if (!excepted) break;
     }
   }
   const seen = new Set<string>();
@@ -169,17 +180,21 @@ function checkLogEntriesUnchanged(project: Project, report: Report): void {
     if (!del.path.endsWith(".md") || seen.has(del.path)) continue;
     seen.add(del.path);
     if (fs.existsSync(path.join(project.cwd, del.path))) continue;
-    report({
-      rule: "log-append-only",
-      file: del.path,
-      line: null,
-      message: `Log entry deleted in commit ${shortSha(del.sha)}; entries are never deleted.`,
-    });
+    exceptions.report(
+      {
+        rule: "log-append-only",
+        file: del.path,
+        line: null,
+        message: `Log entry deleted in commit ${shortSha(del.sha)}; entries are never deleted.`,
+        sha: del.sha,
+      },
+      report
+    );
   }
 }
 
 /** `adr-deleted` (warning): ADR files that existed in the ADR folder and were deleted in history. */
-export function checkAdrDeleted(project: Project, report: Report): void {
+export function checkAdrDeleted(project: Project, report: Report, exceptions: Exceptions): void {
   const seen = new Set<string>();
   for (const del of deletedFiles(project.cwd, project.paths.adrDir)) {
     const name = path.posix.basename(del.path);
@@ -190,13 +205,17 @@ export function checkAdrDeleted(project: Project, report: Report): void {
 
     const old = showAt(project.cwd, `${del.sha}^`, del.path);
     const status = old ? str(parseFrontmatter(old)?.data["status"]) : null;
-    report({
-      rule: "adr-deleted",
-      severity: "warning",
-      file: del.path,
-      line: null,
-      message: `ADR file deleted in commit ${shortSha(del.sha)}${status ? ` (its status was ${status})` : ""}. Supersede an ADR instead of deleting it.`,
-    });
+    exceptions.report(
+      {
+        rule: "adr-deleted",
+        file: del.path,
+        line: null,
+        message: `ADR file deleted in commit ${shortSha(del.sha)}${status ? ` (its status was ${status})` : ""}. Supersede an ADR instead of deleting it.`,
+        sha: del.sha,
+      },
+      report,
+      "warning"
+    );
   }
 }
 

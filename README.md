@@ -66,11 +66,11 @@ The CLI is not published to npm. `dist/` is not versioned, so releases ship a pr
 **Main method: install the tarball from a GitHub Release**
 
 ```bash
-npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.16.0/engineering-toolkit-0.16.0.tgz
+npm i -g https://github.com/dquancruz/engineering-toolkit/releases/download/v0.17.0/engineering-toolkit-0.17.0.tgz
 engkit --help
 ```
 
-npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.16.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
+npm may print an `install-scripts` warning about `prepare`; it is harmless because the tarball already contains the built `dist/`. Replace `0.17.0` (in both places) with the version you want. Releases are listed at <https://github.com/dquancruz/engineering-toolkit/releases>. A release is created by pushing a `v*` tag; the workflow in `.github/workflows/release.yml` runs the tests, runs `npm pack`, installs that package in an empty folder to check it and attaches the `.tgz`. The tag must match the version in `package.json`; see [Release cycle](#release-cycle).
 
 **Alternative: clone and link** (for development)
 
@@ -486,6 +486,8 @@ Verifies the project documents. Output is one line per finding, `file:line  seve
 | `missing-doc` | warning | A document configured in `.engkit.json` does not exist |
 | `spec-stale` | warning | A spec is older than `specs.staleDays` (default 30) or has no valid `date` |
 | `targets-stale` | warning | Only with [targets](#targets-claude-code-cursor-and-codex): the generated files match their sources |
+| `exception` | warning | A finding of a git rule covered by an entry of `"exceptions"`, with its reason (see [Exceptions](#exceptions-for-the-git-rules)). It stays a warning with `--strict` |
+| `exception-unused` | warning | An entry of `"exceptions"` that matches no finding |
 
 With the optional profiles there are more rules: see [Legacy](#legacy-profile-engkit-init---profile-legacy), [Requirements](#requirements-profile-engkit-init---profile-requirements) and [Rebuild](#rebuild-profile-engkit-init---profile-rebuild).
 
@@ -501,7 +503,29 @@ With the optional profiles there are more rules: see [Legacy](#legacy-profile-en
 | Shallow clone | `git-history` warning: the history is incomplete. In CI use `fetch-depth: 0` |
 | `--strict` | all of the above become errors |
 
-Known limits: history is assumed to be mostly linear, and an accepted ADR cannot be corrected in place (a typo needs a superseding ADR). With no owner (`git config user.name` empty and no `--owner`), documents are created with `owner: TODO` and `check` fails until it is set.
+Known limits: history is assumed to be mostly linear, and correcting an accepted ADR in place needs a reviewed [exception](#exceptions-for-the-git-rules) (or a superseding ADR). With no owner (`git config user.name` empty and no `--owner`), documents are created with `owner: TODO` and `check` fails until it is set.
+
+#### Exceptions for the git rules
+
+A change already committed cannot be undone without rewriting history: a typo fixed in an accepted ADR, a wrong line corrected in the log, an ADR created by mistake and deleted. To accept one such change after reviewing it, add an entry to `"exceptions"` in `.engkit.json`, in the same pull request as the change or after it:
+
+```json
+"exceptions": [
+  { "rule": "adr-immutable", "file": "docs/adr/0003-use-postgresql.md", "commit": "a1b2c3d", "reason": "Typo in the decision, the meaning is the same" }
+]
+```
+
+| Key | Value |
+|---|---|
+| `rule` | `adr-immutable`, `log-append-only`, `adr-deleted` or `rule-deleted`: the rules that read git history. The others look at the files as they are now, so the file is fixed instead |
+| `file` | The project path that `check` reports |
+| `commit` | The commit that made the change (7 to 40 characters of its ID, as `check` shows it in "changed in ...") |
+| `reason` | Why it is accepted. Required |
+
+- The finding becomes an `exception` warning that shows the reason and the original message every time `check` runs, so the exception stays visible. It stays a warning with `--strict`, so CI passes.
+- An entry covers **that commit only**: a later change to the same file is reported again, and an ADR or log entry is still checked after the excepted step. A change that is only in the working tree cannot be excepted: commit it first.
+- An entry that matches no finding (a wrong commit, file or rule, or a change that is allowed) is an `exception-unused` warning, an error with `--strict`. It is not reported in a shallow clone or outside git, where the history is incomplete.
+- Unknown keys, an invalid commit ID, another rule or an empty reason make `.engkit.json` invalid (exit 2).
 
 Use it in CI:
 
