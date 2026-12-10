@@ -12,7 +12,7 @@ The promise is **backward compatibility**: a newer `engkit` of the same major ve
 |---|---|
 | Commands | Command names and aliases, arguments, options, their defaults and what they write or change |
 | Exit codes | The values below |
-| Output for programs | The fields of `check --json`, `env check --json`, `agent test-guards --json`, `testplan --format json` and the report of `jira report`; the rule names of `check` (`targets-stale` since 0.13.0); what the README says goes to stdout (the branch name of `branch`, the text of `prompt` and `ai`) |
+| Output for programs | The fields of `check --json`, `env check --json`, `agent test-guards --json`, `testplan --format json` and the report of `jira report`; the rule names of `check` (`targets-stale` since 0.13.0, `exception` and `exception-unused` since 0.17.0); what the README says goes to stdout (the branch name of `branch`, the text of `prompt` and `ai`) |
 | `.engkit.json`, `.engkit.local.json` | Keys, types, defaults and how relative paths are resolved. Keys that `engkit` does not know at the top level are kept when it rewrites the file |
 | Documents | Frontmatter fields and their allowed values, ID formats (`ADR-0001`, `HLD-<slug>`, `P-01`, `P-<slug>` in the folder layout, `SPEC-<slug>`, `RN-0001`, `PA-0001`, `D-0001`, `SL-01`, `RNF-01`, `RES-01`, `F-01`, `K-01`, `C-1`, `T-1`), the entry formats of the pending, sources, requirements and risk files and of the log (`## YYYY-MM-DD: title`, `- owner:`, and the verified and unverified lists), the `last_id` field of the pending file, the `task-plan` and `task-done` skill names, and the `engkit:` markers |
 | Recorded hashes | How code evidence (`engkit evidence`), data definitions (`engkit data hash`) and secrets baseline fingerprints are computed: recorded values stay valid |
@@ -92,7 +92,7 @@ Details:
 - **Fixing a bug** may change behaviour that someone relied on, such as accepting a file that should have been rejected. The changelog says so.
 - **Security fixes** may be stricter in a minor or patch release (a new detected secret, a command the guard now blocks, an input now refused). The changelog says so.
 - **Dropping a Node.js version** that no longer receives updates still waits for a major release.
-- **Strict files.** The `ai`, `branch`, `scaffold`, `layout`, `specs` and `without` sections of `.engkit.json`, the template manifest, the routes file, the answers file, the `requirements --from` file and the secrets baseline reject unknown keys. A project that uses a key added in `1.3` needs `1.3` or newer.
+- **Strict files.** The `ai`, `branch`, `scaffold`, `layout`, `specs`, `without` and `exceptions` sections of `.engkit.json`, the template manifest, the routes file, the answers file, the `requirements --from` file and the secrets baseline reject unknown keys. A project that uses a key added in `1.3` needs `1.3` or newer.
 
 ## Deprecation
 

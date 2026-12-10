@@ -15,6 +15,7 @@ import {
 import { generateRulesIndex } from "../../legacy/rules-index.js";
 import { adrStatuses, allQuestions as questionIds, openQuestions } from "../links.js";
 import { deletedFiles, shortSha } from "../git.js";
+import type { Exceptions } from "../exceptions.js";
 import type { Project } from "../project.js";
 import { str } from "../project.js";
 import { fieldLine, isRealDate, visibleText } from "../text.js";
@@ -218,19 +219,23 @@ export function checkRulesIndexStale(project: Project, legacy: Legacy, lang: Lan
 }
 
 /** `rule-deleted` (warning): rules are discarded, not deleted, so their ID and history stay. */
-export function checkRuleDeleted(project: Project, legacy: Legacy, report: Report): void {
+export function checkRuleDeleted(project: Project, legacy: Legacy, report: Report, exceptions: Exceptions): void {
   const present = new Set(legacy.items.rule.map((r) => r.id));
   const seen = new Set<string>();
   for (const del of deletedFiles(project.cwd, legacy.paths[DIR_KEY.rule])) {
     const m = itemFilePattern("rule").exec(path.posix.basename(del.path));
     if (!m || seen.has(m[1]!) || present.has(m[1]!)) continue;
     seen.add(m[1]!);
-    report({
-      rule: "rule-deleted",
-      severity: "warning",
-      file: del.path,
-      line: null,
-      message: `${m[1]} (${PREFIX.rule}) was deleted in commit ${shortSha(del.sha)}. Set "status: discarded" instead of deleting a rule.`,
-    });
+    exceptions.report(
+      {
+        rule: "rule-deleted",
+        file: del.path,
+        line: null,
+        message: `${m[1]} (${PREFIX.rule}) was deleted in commit ${shortSha(del.sha)}. Set "status: discarded" instead of deleting a rule.`,
+        sha: del.sha,
+      },
+      report,
+      "warning"
+    );
   }
 }
