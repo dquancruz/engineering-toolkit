@@ -22,13 +22,14 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 13 | **Claude Code, Cursor and Codex**: `--target`, `engkit sync`, guards for each tool, `codex` provider of `engkit ai`, handoff presets, notes and checklists | Done |
 | 14 | **Working with agents**: temporary specs (`engkit new spec`, `engkit spec list\|close`, `spec-stale`), pending items closed by deleting them (`engkit pending list\|close`), log entries and queries (`engkit new entrada`, `engkit log`), and an optional folder layout (`init --layout dir`) with one file per pending item and per log entry, so a team never edits the same file | Done |
 | 15 | **Team profile**: `engkit init --profile team` (`task-plan` and `task-done` skills that call the commands of phase 14, CONTRIBUTING.md with the way of working, pull request template, CODEOWNERS for ADRs and agent rules, ignored personal settings, a CI workflow with `engkit check --strict`), `engkit layout migrate` from one file to folders | Done |
-| 16 | **Projects that already have their own documents**: `init --without design,glossary` (`"without"` in `.engkit.json`), agent rules files without frontmatter left to the project, and English as the default language (`es` kept for projects with the Spanish default paths) | In review |
+| 16 | **Projects that already have their own documents**: `init --without design,glossary` (`"without"` in `.engkit.json`), agent rules files without frontmatter left to the project, and English as the default language (`es` kept for projects with the Spanish default paths) | Done |
+| 17 | **Reviewed exceptions for `check`**: an `exceptions` list in `.engkit.json` (rule, file, commit, reason) for the git rules, reported as `exception` warnings that stay warnings with `--strict`, and `exception-unused` | In review |
 
 ## Road to 1.0
 
 Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of these are met:
 
-- [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes. **Pending, the owner's to confirm. Started 2026-12-01; ends 2026-12-29.** The change of 0.12.0 to the data `mock` generates does not restart the period, and neither does its change to the exit codes: both go in before 0.12.0 is published (confirmed by the owner for the exit codes on 2026-12-01).
+- [ ] `engkit mock` and `engkit scaffold` used in at least one real project, and about 4 weeks without incompatible changes. **Pending, the owner's to confirm. Restarted with 0.16.0 (English by default, merged 2026-12-08; the owner's decision of 2026-12-10); ends 2027-01-05.** The first period started on 2026-12-01. The change of 0.12.0 to the data `mock` generates does not restart the period, and neither does its change to the exit codes: both go in before 0.12.0 is published (confirmed by the owner for the exit codes on 2026-12-01).
 - [x] A written compatibility policy for command flags, exit codes, `.engkit.json`, frontmatter, the template manifest and the secrets baseline ([COMPATIBILITY.md](COMPATIBILITY.md)).
 - [x] The whole test suite passing on Linux, Windows and macOS (CI; the browser tests of the web app run on Linux only).
 - [x] Installing from the packed `.tgz` and upgrading a 0.x project, both tested on a clean machine (CI runners; projects made with 0.6.0 and 0.10.0).
@@ -101,7 +102,11 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - Phase 14 is built on the branch of phase 13 (it changes the agent rules template that phase 13 adds).
 
 - Phase 16 comes from trying phase 15 on a real repository (finance-tracker) that already had its own `AGENTS.md` (with `CLAUDE.md` and others as symlinks) and its architecture in it: `check` demanded frontmatter in that file and warned forever about documents left out on purpose. A file engkit wrote keeps its `engkit:date` marker, so one that lost its frontmatter is still reported.
-- **English is the default language since 0.16.0.** It is an incompatible change for a project without `"lang"` whose paths are not the Spanish defaults, and for commands run outside a project (`checklist`, `prompt`). It restarts the four weeks without incompatible changes of the 1.0 checklist unless the owner decides otherwise.
+- **English is the default language since 0.16.0.** It is an incompatible change for a project without `"lang"` whose paths are not the Spanish defaults, and for commands run outside a project (`checklist`, `prompt`). It restarts the four weeks without incompatible changes of the 1.0 checklist (the owner confirmed it on 2026-12-10).
+- Phase 17: exceptions cover only the rules that read git history (`adr-immutable`, `log-append-only`, `adr-deleted`, `rule-deleted`). The other rules look at the files as they are, so the file is fixed instead and nothing can be silenced for good.
+- An exception is bound to the commit that made the change, not to a line: a later change to the same file is reported again, and an ADR or log entry is still checked after the excepted step. A change only in the working tree cannot be excepted.
+- An excepted finding is reported as `exception` (a warning that `--strict` leaves as a warning, with the reason and the original message), so it stays visible without breaking CI. An entry that matches nothing is `exception-unused`, which `--strict` turns into an error; it is not reported in a shallow clone or outside git.
+- Phase 17 is additive (a new key and two warnings that only appear with it), so it does not restart the stability period.
 - Phase 15: the task skills are `task-plan` and `task-done` (not `plan` and `done`, which the tools may use for their own commands). They come only with the team profile: an `agent` profile without it stays exactly as before, which the upgrade tests check. They live in `.agents/skills/` and `engkit sync` makes each tool's files.
 - The team profile writes a CI workflow that installs the engkit version that wrote it; CODEOWNERS lines stay commented out until owners are given, so GitHub does not request reviews from `@TODO`.
 - `engkit layout migrate` keeps the numbers of the pending items (`P-07` in `07-<slug>.md`, accepted by `unique-id`), drops closed entries, and keeps the old paths in `layout.previous` so their history still makes references valid.
@@ -124,5 +129,4 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 
 ## Future ideas
 
-- **Auditable exceptions for `engkit check`.** Today an accepted ADR cannot be corrected in place (a typo needs a superseding ADR) and there is no way to silence a rule. Idea: an `exceptions` list in `.engkit.json`, each entry with the ADR/line ID, the commit it applies to and a reason, reported by `check` as a **warning** so exceptions stay visible.
 - **Web end-to-end tests in the official Playwright image.** Run the browser tests of `web/` inside the official Playwright Docker image, which already has the browsers and their system packages, so CI no longer depends on the apt mirror.
