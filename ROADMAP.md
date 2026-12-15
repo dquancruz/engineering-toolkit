@@ -23,6 +23,7 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 14 | **Working with agents**: temporary specs (`engkit new spec`, `engkit spec list\|close`, `spec-stale`), pending items closed by deleting them (`engkit pending list\|close`), log entries and queries (`engkit new entrada`, `engkit log`), and an optional folder layout (`init --layout dir`) with one file per pending item and per log entry, so a team never edits the same file | Done |
 | 15 | **Team profile**: `engkit init --profile team` (`task-plan` and `task-done` skills that call the commands of phase 14, CONTRIBUTING.md with the way of working, pull request template, CODEOWNERS for ADRs and agent rules, ignored personal settings, a CI workflow with `engkit check --strict`), `engkit layout migrate` from one file to folders | Done |
 | 16 | **Projects that already have their own documents**: `init --without design,glossary` (`"without"` in `.engkit.json`), agent rules files without frontmatter left to the project, and English as the default language (`es` kept for projects with the Spanish default paths) | In review |
+| 17 | **Project Tracker**: `engkit project login\|list\|log\|status\|done` (journal entries, milestones and the in-progress limit of [Project Tracker](https://github.com/dquancruz/project-tracker) from the terminal; token in a file readable by the owner only, or `PROJECT_TRACKER_URL`/`PROJECT_TRACKER_TOKEN`; project found from the GitHub remote) | In review |
 
 ## Road to 1.0
 

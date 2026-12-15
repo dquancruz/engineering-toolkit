@@ -40,6 +40,7 @@ import { runNewSpec, runSpecClose, runSpecList } from "./commands/spec.js";
 import { runPendingClose, runPendingList } from "./commands/pending.js";
 import { runLog, runNewLogEntry } from "./commands/log.js";
 import { runLayoutMigrate } from "./commands/layout.js";
+import { runProjectDone, runProjectList, runProjectLog, runProjectLogin, runProjectLogout, runProjectStatus } from "./commands/project.js";
 import { parseCodeowners } from "./team/install.js";
 
 const collect = (value: string, previous: string[]) => [...previous, value];
@@ -1003,6 +1004,104 @@ Examples:
     )
     .action(async (template: string | undefined, destination: string | undefined, opts: ScaffoldOptions) => {
       process.exitCode = await runScaffold(ctx.lang, template, destination, opts);
+    });
+
+  const project = program
+    .command("project")
+    .description("Project Tracker: log progress, tick milestones and see where a project stands, from the terminal");
+
+  const projectFlag = ["--project <project>", "slug, id or part of the name (default: the project whose repo link matches a GitHub remote of this folder)"] as const;
+
+  project
+    .command("login")
+    .description("Check a Project Tracker API token and save it for the next commands")
+    .option("--url <url>", "URL of the Project Tracker API (https; http only for localhost)")
+    .addHelpText(
+      "after",
+      `
+Create the token in Project Tracker → Profile → API tokens. It is read from a hidden prompt, or from stdin
+when it is piped, never from an argument (other processes can read those). It is saved in
+$XDG_CONFIG_HOME/engkit/project-tracker.json (default ~/.config), readable by you only.
+
+PROJECT_TRACKER_URL and PROJECT_TRACKER_TOKEN take precedence over the saved login (for CI and scripts).
+
+Exit code: 0 ok, 1 the API refused the request, 2 bad URL or token, or the API could not be reached, 130 cancelled.
+
+Examples:
+  engkit project login --url https://my-api.up.railway.app
+  op read op://dev/project-tracker/token | engkit project login --url https://my-api.up.railway.app`
+    )
+    .action(async (opts: { url?: string }) => {
+      process.exitCode = await runProjectLogin(opts);
+    });
+
+  project
+    .command("logout")
+    .description("Delete the saved token (revoke it in the app to disable it)")
+    .addHelpText("after", `
+Exit code: 0.`)
+    .action(() => {
+      process.exitCode = runProjectLogout();
+    });
+
+  project
+    .command("list")
+    .description("List the projects, and how many are in progress against the limit")
+    .option("--status <status>", "only one status (idea, in-progress, paused, launched, archived)")
+    .option("--all", "include archived projects")
+    .option("--json", "print them as JSON")
+    .addHelpText("after", `
+Exit code: 0 ok, 1 the API refused the request, 2 not logged in, bad --status or the API could not be reached.`)
+    .action(async (opts: { status?: string; all?: boolean; json?: boolean }) => {
+      process.exitCode = await runProjectList(opts);
+    });
+
+  project
+    .command("log")
+    .description("Add a journal entry to a project (shown as coming from engkit)")
+    .argument("<message...>", "the entry; quotes are optional")
+    .option(...projectFlag)
+    .option("--kind <kind>", "progress (default), decision, blocker or idea")
+    .addHelpText(
+      "after",
+      `
+Exit code: 0 ok, 1 the API refused the request, 2 not logged in, project not found or ambiguous, bad --kind.
+
+Examples:
+  engkit project log "Deployed the API to Railway"
+  engkit project log --kind blocker "Railway build pulls Expo" --project project-tracker`
+    )
+    .action(async (words: string[], opts: { project?: string; kind?: string }) => {
+      process.exitCode = await runProjectLog(words, opts);
+    });
+
+  project
+    .command("status")
+    .description("Show where a project stands: milestones, last activity and latest entries")
+    .option(...projectFlag)
+    .option("--json", "print it as JSON")
+    .addHelpText("after", `
+Exit code: 0 ok, 1 the API refused the request, 2 not logged in or project not found.`)
+    .action(async (opts: { project?: string; json?: boolean }) => {
+      process.exitCode = await runProjectStatus(opts);
+    });
+
+  project
+    .command("done")
+    .description("Tick a milestone, found by its title (or part of it)")
+    .argument("<milestone...>", "title or part of the title of an open milestone")
+    .option(...projectFlag)
+    .option("--reopen", "untick a done milestone instead")
+    .addHelpText(
+      "after",
+      `
+Exit code: 0 ok, 1 no milestone or several match, 2 not logged in or project not found.
+
+Example:
+  engkit project done deploy`
+    )
+    .action(async (words: string[], opts: { project?: string; reopen?: boolean }) => {
+      process.exitCode = await runProjectDone(words, opts);
     });
 
   const jira = program.command("jira").description("Jira defect tools");

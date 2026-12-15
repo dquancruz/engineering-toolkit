@@ -1225,6 +1225,27 @@ Read the commands and every file that can run code later (`--dry-run` without `-
 
 Exit code: `0` ok, `1` something exists, or `init` or a command failed, `2` bad input, `130` cancelled.
 
+### `engkit project login|list|log|status|done`
+
+Talks to [Project Tracker](https://github.com/dquancruz/project-tracker), my app for keeping track of my projects, so progress gets logged where the work happens.
+
+```bash
+engkit project login --url https://my-api.up.railway.app   # asks for the token (Profile → API tokens)
+engkit project list                                         # projects, and how many are in progress against the limit
+engkit project log "Deployed the API to Railway"            # journal entry for the project of this repo
+engkit project log --kind blocker "Railway build pulls Expo"
+engkit project status                                       # milestones, last activity, latest entries
+engkit project done deploy                                  # tick the milestone whose title contains "deploy"
+```
+
+- **Which project:** `--project <slug>` (or the id, or a unique part of the name). Without it, the project whose `repo` link points to a GitHub remote of the current folder (`origin` first).
+- **The token** is read from a hidden prompt, or from stdin when piped, never from an argument. `login` checks it against the API before saving it in `$XDG_CONFIG_HOME/engkit/project-tracker.json` (default `~/.config`), readable by the owner only. `logout` deletes the file; revoke the token in the app to disable it. Tokens cannot create or revoke other tokens.
+- **Environment:** `PROJECT_TRACKER_URL` and `PROJECT_TRACKER_TOKEN` take precedence over the saved login (CI, scripts). The URL must be https, except `http://localhost`.
+- `--kind` takes `progress` (default), `decision`, `blocker` or `idea`. Entries show up in the app as coming from engkit.
+- `list --json` and `status --json` print the data for programs.
+
+Exit codes: 0 ok; 1 the API refused the request, or `done` found no milestone or several; 2 not logged in, bad URL or token, project not found or ambiguous, or the API could not be reached.
+
 ### `engkit jira report <csv> [person]`
 
 Turns a Jira CSV export (English or Spanish headers) into a JSON report and a summary of defects. Only Bug/Defect/Error rows are kept when the type column exists. `person` filters by assignee **or** reporter.
