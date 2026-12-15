@@ -107,9 +107,10 @@ jobs:
     timeout-minutes: 40
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
-      # Firefox refuses to start as root with a HOME owned by another user
-      env:
-        HOME: /root
+    # Firefox refuses to start as root with a HOME owned by another user. The runner sets HOME=/github/home in the
+    # container (owned by pwuser), and it only gives way to HOME set on the job or the step, not on the container.
+    env:
+      HOME: /root
     defaults:
       run:
         working-directory: web
