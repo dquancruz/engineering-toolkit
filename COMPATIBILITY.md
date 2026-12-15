@@ -106,4 +106,4 @@ When a file format changes, `engkit` keeps reading the old one for the whole maj
 
 ## How it is checked
 
-CI runs the whole test suite on Linux, Windows and macOS, installs the packed `.tgz` in an empty folder and runs it, and runs the current version on [projects created with older releases](test/fixtures/upgrade/README.md). Tests do not cover every promise on this page; a break that they miss is a bug.
+CI runs the whole test suite on Linux, Windows and macOS (macOS after each merge to main, not on pull requests), installs the packed `.tgz` in an empty folder and runs it, and runs the current version on [projects created with older releases](test/fixtures/upgrade/README.md). Tests do not cover every promise on this page; a break that they miss is a bug.

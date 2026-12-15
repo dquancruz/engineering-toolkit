@@ -55,7 +55,7 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - The version after Phase 11 is 0.11.0 and after Phase 12 it is 0.12.0; 1.0.0 waits for "Road to 1.0".
 - Apache-2.0. `elkjs` (EPL-2.0 or GPL-3.0), which `mermaid` installs, is not distributed: the build replaces it with a stub and a test checks it (see `web/README.md`).
 - From 1.0 the public interface and the rules for changing it are in `COMPATIBILITY.md`.
-- CI runs the whole CLI suite and the web unit and build tests on Linux, Windows and macOS; the browser tests run on Linux only.
+- CI runs the whole CLI suite and the web unit and build tests on Linux, Windows and macOS; the browser tests run on Linux only, in Microsoft's Playwright image. macOS (`ci-macos.yml`) runs after each merge to main, weekly and by hand, not on pull requests: its runners are often unavailable and a cancelled job must not block a PR.
 - `mock` gives a path value only to the fields of the body itself that can hold it; examples of a whole response or object, `const` and `enum` are not replaced.
 
 - `engkit ai` is off unless `.engkit.json` has `ai.enabled: true`. It sends the least it can: `ai pr` sends no diff without `--with-diff`; `.env`, key and credential files are never sent (not even their names), lockfiles and binaries only by name; none of this is configurable.
