@@ -75,7 +75,7 @@ export function codexArgs(dir: string, outputFile: string, model: string | undef
 }
 
 /** Keys of other services that the CLI has no business with. */
-const FOREIGN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "XAI_API_KEY", "CURSOR_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "JIRA_API_TOKEN"];
+const FOREIGN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "XAI_API_KEY", "CURSOR_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "JIRA_API_TOKEN", "PROJECT_TRACKER_TOKEN"];
 
 export const codexEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(env).filter(([name]) => !FOREIGN.includes(name.toUpperCase())));
