@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.18.0] - 2026-12-15
+
+### Features
+
+- add engkit project to log progress and tick milestones in Project Tracker (7b42696)
+
 ## [v0.17.0] - 2026-12-10
 
 ### Features
