@@ -18,6 +18,7 @@ import { checkIndexStale } from "../check/rules/index-stale.js";
 import { checkPending } from "../check/rules/pending.js";
 import { checkLogEntries, checkSpecs } from "../check/rules/workflow.js";
 import { checkReferences, checkSupersedeCoherence } from "../check/rules/refs.js";
+import { Exceptions } from "../check/exceptions.js";
 import type { Finding, Report } from "../check/types.js";
 import type { Lang } from "../i18n/index.js";
 
@@ -96,16 +97,21 @@ export function runCheck(lang: Lang, options: CheckOptions = {}): CheckResult {
     const also = project.legacy ? " The same applies to rule-deleted." : "";
     report({ rule: "git-history", severity: "warning", file: ".", line: null, message: limitation + also });
   }
+  const exceptions = new Exceptions(project.config.exceptions ?? []);
   if (git.available) {
-    checkAdrImmutable(project, report);
-    checkLogAppendOnly(project, report);
-    checkAdrDeleted(project, report);
-    if (project.legacy) checkRuleDeleted(project, project.legacy, report);
+    checkAdrImmutable(project, report, exceptions);
+    checkLogAppendOnly(project, report, exceptions);
+    checkAdrDeleted(project, report, exceptions);
+    if (project.legacy) checkRuleDeleted(project, project.legacy, report, exceptions);
+    // with incomplete history an entry may only look unused
+    if (!git.shallow) exceptions.reportUnused(report);
   }
 
   if (options.strict) {
     for (const f of findings) {
       if (options.allowUnavailableEvidence && f.rule === "evidence-unavailable") continue;
+      // a reviewed exception stays a warning: it is visible, and CI with --strict still passes
+      if (f.rule === "exception") continue;
       f.severity = "error";
     }
   }

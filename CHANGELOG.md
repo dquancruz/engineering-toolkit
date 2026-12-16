@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.17.0] - 2026-12-10
+
+### Features
+
+- **check:** add reviewed exceptions for the git rules (ef880a2)
+
 ## [v0.16.0] - 2026-12-08
 
 ### Breaking changes

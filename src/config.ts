@@ -41,6 +41,49 @@ export interface EngkitConfig {
   specs?: SpecsConfig;
   /** Base documents this project does without (it keeps that information elsewhere). */
   without?: OptionalDoc[];
+  /** Reviewed violations of the git rules of `check`, each bound to the commit that made the change. */
+  exceptions?: CheckException[];
+}
+
+/** The rules of `check` that read git history: the only ones an exception can cover. */
+export const EXCEPTION_RULES = ["adr-immutable", "log-append-only", "adr-deleted", "rule-deleted"] as const;
+export type ExceptionRule = (typeof EXCEPTION_RULES)[number];
+
+export interface CheckException {
+  rule: ExceptionRule;
+  /** Project-relative path of the file the finding is about. */
+  file: string;
+  /** Id of the commit that made the change, 7 to 40 lowercase hex characters. */
+  commit: string;
+  /** Why the change is accepted; shown every time `check` runs. */
+  reason: string;
+}
+
+const EXCEPTION_KEYS = ["rule", "file", "commit", "reason"];
+
+function validateExceptions(value: unknown): CheckException[] {
+  const fail = (message: string): never => {
+    throw new UsageError(`Invalid ${CONFIG_FILE}: ${message}`);
+  };
+  if (!Array.isArray(value)) fail('"exceptions" must be a list');
+  return (value as unknown[]).map((item, i) => {
+    const at = `"exceptions[${i}]"`;
+    if (typeof item !== "object" || item === null || Array.isArray(item)) fail(`${at} must be an object`);
+    const raw = item as Record<string, unknown>;
+    const unknown = Object.keys(raw).filter((k) => !EXCEPTION_KEYS.includes(k));
+    if (unknown.length > 0) fail(`unknown key(s) in ${at}: ${unknown.join(", ")}. Valid keys: ${EXCEPTION_KEYS.join(", ")}`);
+    if (!(EXCEPTION_RULES as readonly unknown[]).includes(raw["rule"])) fail(`${at}.rule must be one of: ${EXCEPTION_RULES.join(", ")}`);
+    const commit = raw["commit"];
+    if (typeof commit !== "string" || !/^[0-9a-f]{7,40}$/.test(commit)) fail(`${at}.commit must be a commit id (7 to 40 lowercase hex characters)`);
+    const reason = raw["reason"];
+    if (typeof reason !== "string" || reason.trim() === "") fail(`${at}.reason must say why the change is accepted`);
+    return {
+      rule: raw["rule"] as ExceptionRule,
+      file: validatePath("file", raw["file"], `exceptions[${i}].`),
+      commit: commit as string,
+      reason: (reason as string).trim(),
+    };
+  });
 }
 
 /** Base documents a project can do without: `init` does not create them and `check` does not expect them. */
@@ -486,6 +529,7 @@ export function loadConfig(cwd: string = process.cwd()): EngkitConfig {
     }
     config.without = [...new Set(value as OptionalDoc[])];
   }
+  if (data["exceptions"] !== undefined) config.exceptions = validateExceptions(data["exceptions"]);
   if (data["legacy"] !== undefined) config.legacy = validateLegacy(data["legacy"]);
   const sources = readSources(data);
   if (sources !== null) config.sources = { doc: sources };

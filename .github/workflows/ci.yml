@@ -6,7 +6,8 @@ on:
   pull_request:
 
 jobs:
-  # The whole test suite of the CLI, on the three systems. Ubuntu also covers every supported Node version.
+  # The whole test suite of the CLI on Linux and Windows. Ubuntu also covers every supported Node version.
+  # macOS runs in ci-macos.yml: its runners are often not available (GitHub capacity) and must not block PRs.
   check:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -17,8 +18,6 @@ jobs:
         node: [22, 24, 26]
         include:
           - os: windows-latest
-            node: 24
-          - os: macos-latest
             node: 24
     steps:
       - uses: actions/checkout@v7
@@ -40,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [22]
     steps:
       - uses: actions/checkout@v7
@@ -55,16 +54,14 @@ jobs:
         shell: bash
         timeout-minutes: 10
 
-  # The web app is a separate package: its own lockfile, unit tests and build checks on the three systems,
-  # and browser tests on Linux.
+  # The web app is a separate package: its own lockfile, unit tests and build checks.
   web:
     runs-on: ${{ matrix.os }}
-    # on Linux the browser tests take about 18 minutes, and the system packages from 1 to 17 when the mirror is slow
-    timeout-minutes: 60
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         working-directory: web
@@ -82,20 +79,52 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run test:build # reviewed network scan, size budget and licences
-      - name: Find the Playwright version
-        if: runner.os == 'Linux'
-        id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      # the browsers only; their system packages are installed every time
-      - uses: actions/cache@v6
-        if: runner.os == 'Linux'
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - run: bash ../scripts/retry.sh npx playwright install --with-deps chromium firefox webkit
-        if: runner.os == 'Linux'
-        timeout-minutes: 30
-      - run: npm run test:e2e # behaviour, privacy and accessibility
-        if: runner.os == 'Linux'
       - run: npm audit --audit-level=moderate
         if: runner.os == 'Linux'
+
+  # The Playwright version in web/package-lock.json, to pick the matching image below.
+  playwright-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: web/package-lock.json
+          sparse-checkout-cone-mode: false
+      - id: read
+        run: |
+          version=$(node -p "require('./web/package-lock.json').packages['node_modules/@playwright/test'].version")
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  # Browser tests (behaviour, privacy and accessibility) in Microsoft's Playwright image: the browsers and their
+  # system packages come preinstalled, so the job no longer depends on the Ubuntu package mirror, which once took
+  # more than 30 minutes to install them.
+  web-e2e:
+    needs: playwright-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.playwright-version.outputs.version }}-noble
+    # Firefox refuses to start as root with a HOME owned by another user. The runner sets HOME=/github/home in the
+    # container (owned by pwuser), and it only gives way to HOME set on the job or the step, not on the container.
+    env:
+      HOME: /root
+    defaults:
+      run:
+        working-directory: web
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: bash ../scripts/retry.sh npm ci
+        timeout-minutes: 10
+      # fails early, with a clear message, if the image and the package ever disagree
+      - run: npx playwright --version | grep -F "${{ needs.playwright-version.outputs.version }}"
+      - run: npm run build
+      - run: npm run test:e2e
