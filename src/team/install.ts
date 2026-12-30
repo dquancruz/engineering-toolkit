@@ -10,6 +10,7 @@ import { rulesDoc } from "../targets/layout.js";
 import { SKILLS_DIR } from "../targets/sync.js";
 
 export const TASK_SKILLS = ["task-plan", "task-done"] as const;
+export const VISUAL_SKILLS = ["handmade-images", "handmade-videos"] as const;
 
 export interface FilesResult {
   created: string[];
@@ -41,10 +42,10 @@ function create(w: Writer, file: string, content: string): void {
 
 const newResult = (): FilesResult => ({ created: [], skipped: [], updated: [] });
 
-/** The `task-plan` and `task-done` skills in `.agents/skills/`, the source that `engkit sync` turns into each tool's files. */
-export function installTaskSkills(lang: Lang, options: { cwd?: string; dryRun?: boolean } = {}): FilesResult {
+/** Skills in `.agents/skills/`, the source that `engkit sync` turns into each tool's files. */
+export function installSkills(names: readonly string[], lang: Lang, options: { cwd?: string; dryRun?: boolean } = {}): FilesResult {
   const w: Writer = { cwd: options.cwd ?? process.cwd(), dryRun: options.dryRun === true, result: newResult() };
-  for (const name of TASK_SKILLS) create(w, `${SKILLS_DIR}/${name}/SKILL.md`, readTemplate(lang, `skill-${name}.md`));
+  for (const name of names) create(w, `${SKILLS_DIR}/${name}/SKILL.md`, readTemplate(lang, `skill-${name}.md`));
   return w.result;
 }
 
