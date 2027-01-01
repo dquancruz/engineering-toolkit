@@ -15,11 +15,11 @@ import { generateIndex } from "./index-cmd.js";
 import { runInitLegacy } from "./legacy.js";
 import { REBUILD_EXTRAS, runInitRebuild, runInitRequirements, type RebuildExtra } from "./rebuild.js";
 import { UsageError } from "../errors.js";
-import { installTaskSkills, installTeamProfile } from "../team/install.js";
+import { TASK_SKILLS, VISUAL_SKILLS, installSkills, installTeamProfile } from "../team/install.js";
 
 export { AGENT_CHOICES };
 
-export const PROFILES = ["base", "agent", "legacy", "requirements", "rebuild", "team"] as const;
+export const PROFILES = ["base", "agent", "legacy", "requirements", "rebuild", "team", "visual"] as const;
 export type Profile = (typeof PROFILES)[number];
 
 /** Parses `--profile base,agent`. */
@@ -246,10 +246,17 @@ export async function runInitProfiles(lang: Lang, options: InitProfilesOptions =
     code = result.code;
   }
 
-  // the task skills (only with the team profile: an agent profile without it stays as before)
+  // the task skills only with the team profile and the visual ones only with theirs: other profiles stay as before
+  const visual = profiles.includes("visual");
+  const skills = [...(team ? TASK_SKILLS : []), ...(visual ? VISUAL_SKILLS : [])];
   let skillsCreated = false;
-  if (code === 0 && team) {
-    skillsCreated = installTaskSkills(lang, { cwd, ...(options.dryRun ? { dryRun: true } : {}) }).created.length > 0;
+  if (code === 0 && skills.length > 0) {
+    // "visual" works without the base documents, but "engkit sync" needs the configuration file
+    if (!options.dryRun && !fs.existsSync(path.join(cwd, CONFIG_FILE))) {
+      updateConfigFile(cwd, (raw) => ({ ...raw, lang }));
+      console.log(`created  ${CONFIG_FILE}`);
+    }
+    skillsCreated = installSkills(skills, lang, { cwd, ...(options.dryRun ? { dryRun: true } : {}) }).created.length > 0;
   }
   if (team && code === 0) {
     installTeamProfile(lang, { cwd, ...(options.dryRun ? { dryRun: true } : {}), ...(options.codeowners ? { codeowners: options.codeowners } : {}) });

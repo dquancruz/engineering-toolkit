@@ -113,6 +113,8 @@ Profiles:
          .github/CODEOWNERS for the ADRs and the agent rules (--codeowners), the personal settings in
          .gitignore and .github/workflows/engkit-check.yml. In a new project it also creates the base
          documents with --layout dir.
+  visual additive: the handmade-images and handmade-videos skills in .agents/skills/, for images and
+         animations that follow a real technique instead of the usual AI look. Needs no base documents.
 
 The team profile also adds the task-plan and task-done skills to .agents/skills/ ("engkit sync" makes the
 files each tool reads). It works for a single person too.
@@ -143,6 +145,7 @@ Examples:
   engkit init --layout dir
   engkit init --layout dir --without design,glossary
   engkit init --profile team --codeowners "@org/leads"
+  engkit init --profile visual
 
 Exit code: 0 ok, 2 invalid --profile, --with, --layout, --without, --codeowners or settings.json, or no terminal to confirm (see --yes), 130 cancelled.`
     )

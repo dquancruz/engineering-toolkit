@@ -173,7 +173,7 @@ Language precedence: `--lang` flag, then `"lang"` in `.engkit.json` in the curre
 { "lang": "en" }
 ```
 
-### `engkit init [--profile base[,agent,legacy,requirements,rebuild,team]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--without design,glossary] [--codeowners <owners>] [--owner "<name>"]`
+### `engkit init [--profile base[,agent,legacy,requirements,rebuild,team,visual]] [--target claude[,cursor,codex]] [--with strangler,data] [--layout file|dir] [--without design,glossary] [--codeowners <owners>] [--owner "<name>"]`
 
 Creates the base documents of a project and stores the language and the **path of each document** in `.engkit.json`. `engkit new` and `engkit index` read the paths from that file, not from the language. Existing files are never overwritten: they are reported and skipped.
 
@@ -217,7 +217,7 @@ The log has only `id` and `owner`: its dates live in each `## YYYY-MM-DD` entry,
 
 The templates are generic and follow a few principles: every fact carries a source, a date and an owner; link instead of duplicating; status documents show their date; what an automated test can verify is a test, not a paragraph; write only what someone will need for a future decision and cannot be derived from the code.
 
-The [`team`](#team-profile-engkit-init---profile-team), `agent`, [`legacy`](#legacy-profile-engkit-init---profile-legacy), [`requirements`](#requirements-profile-engkit-init---profile-requirements) and [`rebuild`](#rebuild-profile-engkit-init---profile-rebuild) profiles are additive.
+The [`team`](#team-profile-engkit-init---profile-team), `agent`, [`legacy`](#legacy-profile-engkit-init---profile-legacy), [`requirements`](#requirements-profile-engkit-init---profile-requirements) and [`rebuild`](#rebuild-profile-engkit-init---profile-rebuild) profiles are additive, and so is [`visual`](#visual-profile-engkit-init---profile-visual).
 
 #### Team profile: `engkit init --profile team`
 
@@ -238,6 +238,22 @@ For a project worked on by several people and agents (it works for one person to
 ```bash
 engkit init --profile team --codeowners "@acme/leads"
 engkit init --profile team,agent --target claude,codex
+```
+
+#### Visual profile: `engkit init --profile visual`
+
+Two skills for images and videos that look handmade instead of AI-generated. Additive; it needs no base documents, and existing files are never overwritten.
+
+| File | Purpose |
+|---|---|
+| `.agents/skills/handmade-images/SKILL.md` | Skill for illustrations, characters, posters and covers: 12 physical techniques (pencil, painted cartoon, riso, linocut, cut paper, weaving...) with the limits of each material, what gives AI away, and tested Python functions |
+| `.agents/skills/handmade-videos/SKILL.md` | Skill for animations: 9 techniques with their frame rate, acting, weight and timing rules, and tested code for cut paper and cartoon |
+
+The names are the same in both languages; the text follows `--lang`. The code in the skills needs Python with numpy, scipy and Pillow, and ffmpeg for video: engkit does not install them. `engkit sync` makes the files each tool reads, as with the team profile.
+
+```bash
+engkit init --profile visual
+engkit init --lang es --profile base,visual --target claude,cursor
 ```
 
 #### Agent profile: `engkit init --profile agent`
@@ -397,7 +413,7 @@ Exit code: `0` ok, `1` `--supersedes` names an ADR that is not accepted, `2` inv
 
 Appends an entry with the next ID (`P-01` ... `P-99`, `P-100`, ...) to the pending file and refreshes its date. The highest number ever given is kept in the `last_id` frontmatter field, so the number of a [closed](#engkit-pending-list---all---json-and-engkit-pending-close-id) item is never given again. Options: `--type review|question` (default `question`), `--owner "<name>"`.
 
-In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuildteam---target-claudecursorcodex---with-stranglerdata---layout-filedir---without-designglossary---codeowners-owners---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
+In the [folder layout](#engkit-init---profile-baseagentlegacyrequirementsrebuildteamvisual---target-claudecursorcodex---with-stranglerdata---layout-filedir---without-designglossary---codeowners-owners---owner-name) it creates `<folder>/<slug>.md` instead, with the ID `P-<slug>` taken from the title (required), and `id`, `type`, `owner` and `date` in its frontmatter.
 
 Exit code (also of the other `new` commands): `0` ok, `2` invalid input, missing profile or project not initialized.
 

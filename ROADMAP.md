@@ -25,6 +25,7 @@ One phase = one branch = one PR. Status is updated in the PR that finishes each 
 | 16 | **Projects that already have their own documents**: `init --without design,glossary` (`"without"` in `.engkit.json`), agent rules files without frontmatter left to the project, and English as the default language (`es` kept for projects with the Spanish default paths) | Done |
 | 17 | **Reviewed exceptions for `check`**: an `exceptions` list in `.engkit.json` (rule, file, commit, reason) for the git rules, reported as `exception` warnings that stay warnings with `--strict`, and `exception-unused` | In review |
 | 18 | **Project Tracker**: `engkit project login\|list\|log\|status\|done` (journal entries, milestones and the in-progress limit of [Project Tracker](https://github.com/dquancruz/project-tracker) from the terminal; token in a file readable by the owner only, or `PROJECT_TRACKER_URL`/`PROJECT_TRACKER_TOKEN`; project found from the GitHub remote) | In review |
+| 19 | **Visual profile**: `engkit init --profile visual` (`handmade-images` and `handmade-videos` skills, in Spanish and English, for images and animations that follow a real technique instead of the usual AI look) | In review |
 
 ## Road to 1.0
 
@@ -111,6 +112,7 @@ Phase 12 ships as 0.12.0. Version 1.0.0 is a separate release, made once all of 
 - Phase 15: the task skills are `task-plan` and `task-done` (not `plan` and `done`, which the tools may use for their own commands). They come only with the team profile: an `agent` profile without it stays exactly as before, which the upgrade tests check. They live in `.agents/skills/` and `engkit sync` makes each tool's files.
 - The team profile writes a CI workflow that installs the engkit version that wrote it; CODEOWNERS lines stay commented out until owners are given, so GitHub does not request reviews from `@TODO`.
 - `engkit layout migrate` keeps the numbers of the pending items (`P-07` in `07-<slug>.md`, accepted by `unique-id`), drops closed entries, and keeps the old paths in `layout.previous` so their history still makes references valid.
+- Phase 19: the visual skills come only with the `visual` profile, so no other profile changes. It needs no base documents: without `.engkit.json` it creates one with only the language. Additive, so it does not restart the stability period.
 
 - One CLI with subcommands; the Jira tools live inside it.
 - Templates and checklists in Spanish and English, selected with `--lang es|en` (default `es`); `engkit init` stores the language in `.engkit.json`.
